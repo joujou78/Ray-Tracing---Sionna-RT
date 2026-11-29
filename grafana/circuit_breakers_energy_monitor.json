@@ -1195,11 +1195,11 @@
             "type": "influxdb",
             "uid": "peOmMbNIz"
           },
-          "query": "import \"strings\"\nfrom(bucket: \"energy\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"kWh\" and r._field == \"value\")\n  |> filter(fn: (r) => r.entity_id =~ /${breaker:regex}/)\n  |> group(columns: [\"entity_id\"])\n  |> aggregateWindow(every: 1d, fn: last, createEmpty: false, timeSrc: \"_start\")\n  |> difference(nonNegative: true)\n  |> filter(fn: (r) => r._value >= 0.0)\n  |> keep(columns: [\"_time\", \"_value\", \"entity_id\"])\n  |> map(fn: (r) => ({r with entity_id: strings.trimSuffix(v: strings.trimPrefix(v: r.entity_id, prefix: \"circuit_breaker_\"), suffix: \"_total_energy\")}))",
+          "query": "import \"strings\"\nfrom(bucket: \"energy\")\n  |> range(start: -14d)\n  |> filter(fn: (r) => r._measurement == \"kWh\" and r._field == \"value\")\n  |> filter(fn: (r) => r.entity_id =~ /${breaker:regex}/)\n  |> group(columns: [\"entity_id\"])\n  |> aggregateWindow(every: 1d, fn: last, createEmpty: false, timeSrc: \"_start\")\n  |> difference(nonNegative: true)\n  |> filter(fn: (r) => r._value >= 0.0)\n  |> keep(columns: [\"_time\", \"_value\", \"entity_id\"])\n  |> map(fn: (r) => ({r with entity_id: strings.trimSuffix(v: strings.trimPrefix(v: r.entity_id, prefix: \"circuit_breaker_\"), suffix: \"_total_energy\")}))",
           "refId": "A"
         }
       ],
-      "title": "Daily Consumption (last 30 days)",
+      "title": "Daily Consumption (last 14 days)",
       "type": "timeseries"
     },
     {
@@ -1600,6 +1600,6 @@
   "timezone": "browser",
   "title": "Circuit Breakers Energy Monitor",
   "uid": "circuit-breakers-energy",
-  "version": 38,
+  "version": 39,
   "weekStart": ""
 }
