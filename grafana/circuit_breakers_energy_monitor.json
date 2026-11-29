@@ -1135,11 +1135,11 @@
             },
             "lineInterpolation": "linear",
             "lineWidth": 1,
-            "pointSize": 5,
+            "pointSize": 8,
             "scaleDistribution": {
               "type": "linear"
             },
-            "showPoints": "auto",
+            "showPoints": "always",
             "spanNulls": false,
             "stacking": {
               "group": "A",
@@ -1147,7 +1147,8 @@
             },
             "thresholdsStyle": {
               "mode": "off"
-            }
+            },
+            "barMaxWidth": 20
           },
           "mappings": [],
           "thresholds": {
@@ -1227,11 +1228,11 @@
             },
             "lineInterpolation": "linear",
             "lineWidth": 1,
-            "pointSize": 5,
+            "pointSize": 8,
             "scaleDistribution": {
               "type": "linear"
             },
-            "showPoints": "auto",
+            "showPoints": "always",
             "spanNulls": false,
             "stacking": {
               "group": "A",
@@ -1239,7 +1240,8 @@
             },
             "thresholdsStyle": {
               "mode": "off"
-            }
+            },
+            "barMaxWidth": 20
           },
           "mappings": [],
           "thresholds": {
@@ -1319,11 +1321,11 @@
             },
             "lineInterpolation": "linear",
             "lineWidth": 1,
-            "pointSize": 5,
+            "pointSize": 8,
             "scaleDistribution": {
               "type": "linear"
             },
-            "showPoints": "auto",
+            "showPoints": "always",
             "spanNulls": false,
             "stacking": {
               "group": "A",
@@ -1331,7 +1333,8 @@
             },
             "thresholdsStyle": {
               "mode": "off"
-            }
+            },
+            "barMaxWidth": 20
           },
           "mappings": [],
           "thresholds": {
@@ -1597,6 +1600,6 @@
   "timezone": "browser",
   "title": "Circuit Breakers Energy Monitor",
   "uid": "circuit-breakers-energy",
-  "version": 37,
+  "version": 38,
   "weekStart": ""
 }
