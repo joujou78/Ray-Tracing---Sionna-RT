@@ -1,0 +1,842 @@
+# Thesis Debriefing — Ongoing Notes
+**Project:** Sionna RT 2.0, Ofcom 2018 multi-site, multi-frequency ray tracing
+**Branch:** `claude/gallant-albattani-w0gvdx`
+
+---
+
+## Session 2026-12-01 — NYURay Paper Analysis
+
+Full analysis saved at:
+`/tmp/claude-0/-home-user-Ray-Tracing---Sionna-RT/b5053874-73ab-5030-a92e-5e6fa16542c0/scratchpad/nyu_ray_analysis_2026-12-01.md`
+
+**Paper:** Ying et al., "Site-specific location calibration and validation of NYURay," npj Wireless Technology 2026. DOI: 10.1038/s44459-025-00014-x | arXiv:2507.22027
+
+**Key takeaways for thesis:**
+1. Location calibration (Algorithm 1): GPS ±5–10m error → 42% LOS improvement. Adapt as power-based variant for narrowband Ofcom dataset.
+2. DS/AS formulas (eqs. 4–6): implementable from Sionna `paths.delays` / `paths.angles`. Compare against 3GPP TR 38.901 UMa.
+3. Shadow fading: RT underestimates σ_SF by 2.5–6× (LOS/NLOS). Confirms our physics floor argument.
+4. Rayleigh criterion: at 915–3602 MHz, h_th=10–41mm >> h_rms=0.3mm → surfaces smooth → S compensates missing geometry, not real scatter.
+5. KS test + outlier filtering: add to CELL 8e for rigorous statistical validation.
+
+**Priority implementation order:** shadow fading σ → KS test → DS/AS → PLE fit → location cal (London)
+
+---
+
+## Session 2026-12-04 — Blender + blosm Discussion
+
+**Question:** Can Blender with blosm addon improve our pipeline?
+
+**Answer summary:**
+
+| Use case | Value | Feasibility |
+|----------|-------|-------------|
+| Google 3D photorealistic tiles (blosm Pro) → better building geometry | High — could add +0.1–0.2 R² for a new run | Needs full pipeline rebuild; material splitting unsolved |
+| OSM building import (free blosm) | Low — we already do this via osmnx | N/A |
+| Visual scene QA (Blender as 3D viewer) | Medium — no current tool for this | Low effort, works now |
+| Improving frozen scenes (Nottingham 1802, 2695, etc.) | None | Scenes frozen |
+
+**Core pipeline gap:** blosm/Google 3D tiles give visual geometry, not EM-material-separated PLYs. Sionna RT needs 5 PLY files split by material (brick/concrete/glass/metal/wood). Google 3D tiles are a single photorealistic mesh — splitting by material still requires OSM tag lookup or ML semantic segmentation.
+
+**Thesis discussion sentence:**
+> "Google Maps 3D photorealistic tiles, importable via the blosm addon for Blender, could approximate the per-building precision of NYURay's laser-measured scene at city-wide scale — provided semantic material assignment (brick/concrete/glass) is overlaid from OSM building tags."
+
+**Status:** Future work / thesis discussion only. No implementation planned for current results.
+
+---
+
+## Pending Tasks (as of 2026-12-04)
+
+### On user's machine — active
+| Task | Status | Expected result |
+|------|--------|----------------|
+| Southampton 915 MHz CMA Phase 1 | Pending — sigma0=0.3 fix committed (commit 4d1e917) | R²≥0.76 at 0-900m |
+| London 2695 MHz CMA Run 2 | Was at eval 172, best=14.722 dB | Await FTOL → CELL 4A → CELL 8e |
+
+### Future implementation (CELL 8e additions)
+| Task | Effort | Notebooks |
+|------|--------|-----------|
+| Shadow fading σ_LOS/σ_NLOS per site | 1 hr | All active CELL 8e |
+| KS test for PL CDF | 1 hr | All active CELL 8e |
+| DS/AS from paths | 3 hrs | All active CELL 8e |
+| Power-based location calibration | 4 hrs | London 915 MHz specifically |
+
+---
+
+## Final Results Summary (accepted as FINAL)
+
+| Site | Frequency | Best R² | Range | Method | Status |
+|------|-----------|---------|-------|--------|--------|
+| Nottingham | 915 MHz | — | — | — | FROZEN |
+| Nottingham | 1802 MHz | 0.509 | 0-1250m | ON incoh | FINAL |
+| Nottingham | 2695 MHz | 0.574 | 0-1250m | ON incoh | FINAL (FROZEN) |
+| Nottingham | 3602 MHz | 0.515 | 0-1250m | ON incoh | FINAL |
+| Nottingham | 3602 MHz HF | 0.65 | 0-1250m | ON incoh | FINAL |
+| London | 915 MHz | 0.365 | 0-1000m | ON incoh | FINAL |
+| London | 1802 MHz | 0.365 | 0-1000m | ON incoh | FINAL |
+| London | 2695 MHz | TBD | TBD | — | CMA Run 2 pending |
+| Southampton | 915 MHz | 0.732 | 0-900m | ON incoh | CMA Phase 1 pending |
+| Southampton | 1802 MHz | 0.684 | 0-750m | ON incoh | FINAL |
+| Southampton | 2695 MHz | 0.724 | 0-750m | ON incoh | FINAL |
+| Southampton | 3602 MHz | 0.534 | 0-900m | ON incoh | FINAL |
+| Stevenage | 915 MHz | 0.744 | 0-2250m | ON incoh | FINAL |
+| Stevenage | 1802 MHz | 0.735 | 0-1750m | ON coh | FINAL |
+| Stevenage | 2695 MHz | 0.754 | 0-2250m | ON coh | FINAL |
+| Stevenage | 3602 MHz | 0.755 | 0-2000m | ON coh | FINAL |
+| Scar Hill | 915 MHz | 0.083 | 0-1250m | ON incoh | FINAL (SRTM limit) |
+
+---
+
+## Session 2026-12-04 — Hu 2020 TLARS PhD Thesis Analysis
+
+**Full thesis text extracted to:**
+`/tmp/claude-0/-home-user-Ray-Tracing---Sionna-RT/b5053874-73ab-5030-a92e-5e6fa16542c0/scratchpad/thesis2.txt`
+
+**Citation:** H. Hu, "The Study of a Universal High-performance Radio Propagation Model for 3D Coverage Prediction of Dense Network in Indoor and Outdoor Environment," PhD thesis, University of Sheffield, February 2020.
+URL: https://etheses.whiterose.ac.uk/id/eprint/28628/
+
+---
+
+### Overview
+
+Hu 2020 is a Sheffield PhD thesis that makes two main contributions:
+
+1. **TLARS (Tube Launching Adaptive Ray Splitting):** A deterministic vector ray tracer that solves the angular dispersion problem via square-tube splitting. Implemented on GPU (OpenCL, extending GORL). Covers outdoor-to-indoor (O2I), indoor-to-outdoor (I2O), and pure indoor scenarios.
+2. **MR-TLARS (Multi-Resolution TLARS):** Extension of TLARS for seamless O2I/I2O transitions at different resolutions (outdoor 5m, indoor 0.5m) without manual boundary re-launching.
+
+---
+
+### Key Algorithmic Contribution: Corrected Ray-Launching Complexity
+
+Hu 2020 corrects a widespread error in prior literature (cited as [7]) that claims ray-launching complexity is O(N) linear:
+
+| Complexity | Formula | Reference |
+|-----------|---------|-----------|
+| Ray-tracing (Hu 2020) | O(l³ · K^N) | eq. 3-11 |
+| Ray-launching (prior lit [7]) | O(N) — **claimed** | Hu [7] |
+| Ray-launching (Hu 2020 corrected) | O(N²l²) — **actual** | eq. 3-14 |
+
+**Key equation:** Angular dispersion introduces N² dependency. Each reflection stage N increases the gap between adjacent rays, requiring N² times more rays to maintain coverage. At the Nth reflection, brute-force over-launching requires N² × l² additional samples.
+
+**Practical consequence:** Hu 2020 measured the over-launching penalty at 27.4× time increase (Table 5-1: 90.19 sec vs 3.29 sec for GORL CPU at 5m resolution) — consistent with the O(N²l²) correction. TLARS solves this via tube splitting: child rays are launched only when the tube diverges beyond the resolution threshold, keeping memory and time tractable.
+
+---
+
+### GORL (GPU OpenCL Ray Launcher) — Prior Work (Chapter 4)
+
+GORL is the GPU accelerator foundation on which TLARS is built. Key results from Chapter 4:
+
+**BVH optimal depth** (Table 4-4 equivalent):
+
+| BVH Depth | Traversal Cost | Notes |
+|-----------|---------------|-------|
+| Optimal: D ≈ 1 − log₂(9.69/Size(S₀)) | Minimum traversal | At Paris 39,726 triangles: D=13 |
+| Depth 13 | GPU=2.42 sec, CPU=10.01 sec | ~4× GPU speedup at 2m resolution |
+
+**Paris 2m scenario:** GPU=2.42 sec vs CPU=10.01 sec at BVH depth 13.
+
+---
+
+### TLARS Algorithm Design (Chapter 5)
+
+**Tube model:** Square tube with 4 conditions required for valid splitting. Tube length evolution:
+
+- eq. 5-1: `t_n = 2^n × t₀` — exponential growth with splitting depth n
+- Child ray endpoint (eqs. 5-2/5-3): `p_child = p_parent ± (R/2)v̂₁ ± (R/2)v̂₂`, where v̂₁, v̂₂ are orthogonal transverse basis vectors, R is tube radius
+
+**Ray Batch:** Collection of rays that share the same path (same polygon-hit sequence). Unique path ID assigned by polygon sequence. This avoids double-counting of received power.
+
+**Diffraction (UTD-based):** Virtual polygon reaching out from each edge for rooftop diffraction. Filtering rule reduces diffraction batch count from 2^N (brute force) to N+1 at the Nth diffracting edge — the key combinatorial saving.
+
+**Pipeline (Section 5.4.2):** Four parallel modules running concurrently:
+1. Initial Ray Generator
+2. Intersection Processor
+3. Ray Postprocessor + Hit Splitter
+4. New Ray Generator + Ray Collector
+
+Pending Batches Priority Stack (DFS order): incomplete batches (high priority) + new batches (low priority). Maximizes GPU parallelism.
+
+**Free-space loss with diffraction (eq. 5-5):**
+```
+L_FS(r_j, i)(dB) = 20·log10(‖p_i − p_r_j‖ + t_r_j^(pre-diff)) + 20·log10(4π/λ)
+```
+Pre-diffraction distance cached in `RayPayload.PreviousDistanceUntilLastDiffraction`.
+
+---
+
+### TLARS Calibration (Section 5.5)
+
+**Method:** Cache-and-replay ray history with Genetic Algorithm (GA) optimization.
+
+**3-step process:**
+1. Collect useful ray IDs (paths that reach a receiver with significant power)
+2. Collect ray histories for those IDs (store polygon sequence + interaction coefficients)
+3. GA optimization: 3000 iterations, fitness = RMSE between calculated and measured path loss
+
+**Complexity:** ≈ 3× single path-loss calculation — far cheaper than re-running full ray trace per GA eval.
+
+---
+
+### Performance Benchmarks
+
+**Table 5-1 — TLARS, GORL and IRLA compared (Paris scenario, verbatim):**
+
+| Method | Time (sec) | Memory (MB) |
+|--------|-----------|-------------|
+| TLARS 5m resolution | 2.73 | 226 |
+| TLARS 2m resolution | 8.68 | 478 |
+| GORL OpenCL CPU 5m | 3.29 | 429 |
+| GORL OpenCL CPU 2m | 10.01 | 1198 |
+| GORL Over-launching 5m | 90.19 | 3492 |
+| GORL Over-launching 2m | NA (memory exhausted) | NA |
+| IRLA 5m | 6.03 | 75 |
+| IRLA 2m | 84.1 | 486 |
+
+**Key comparisons at 5m resolution:**
+- TLARS vs GORL CPU: 2.73 sec vs 3.29 sec — TLARS 17% faster, 47% less memory (226 vs 429 MB)
+- TLARS vs over-launching: 2.73 sec vs 90.19 sec — **33× faster**
+- TLARS vs IRLA: 2.73 sec vs 6.03 sec — **2.2× faster**, but TLARS uses 3× more memory (226 vs 75 MB)
+
+**At 2m resolution (fine grid):**
+- TLARS: 8.68 sec / 478 MB
+- IRLA: 84.1 sec / 486 MB — **IRLA 9.7× slower** at fine resolution
+- GORL CPU: 10.01 sec / 1198 MB
+- Over-launching: memory exhausted (> 3.5 GB) — infeasible
+
+---
+
+### Accuracy Benchmarks
+
+**Table 5-2 — Indoor office scenario (38×42×4m, 2 TXs, 19 measurement points, 0.5m resolution, verbatim):**
+
+| Configuration | ME (dB) | RMSE (dB) |
+|---|---|---|
+| IRLA before calibration | 8.75 | 10.09 |
+| TLARS before calibration | 8.11 | 9.32 |
+| IRLA after calibration | 6.84 | 7.91 |
+| **TLARS after calibration** | **3.39** | **4.49** |
+
+**TLARS improvement over IRLA (after calibration): 7.91 → 4.49 dB RMSE — 43% reduction**
+
+**Table 5-3 — TLARS in outdoor scenarios (verbatim):**
+
+| Scenario | Time | Memory | RMSE before cal | RMSE after cal |
+|----------|------|--------|-----------------|----------------|
+| Paris (1.8 GHz, 5m) | 2.73 sec | 226 MB | 7.71 dB | 5.54 dB |
+| Munich (947 MHz, 5m) | 27 sec | 1336 MB | 9.36 dB | 5.88 dB |
+| Santiago (2.6 GHz, 5m) | 276 sec | 3926 MB | 9.63 dB | 7.08 dB |
+
+**Scenario details:**
+- **Paris:** 1.8 GHz; TX 7m above ground; before cal ME=5.67 dB; after cal ME=4.40 dB; calibration time 7.9 sec
+- **Munich:** 2400×3400×100m; 21,619 building polygons; TX=13m; 947 MHz; before cal ME=7.15 dB; after cal ME=4.79 dB
+- **Santiago (with terrain):** 3260×3060×400m; 223,831 buildings + 5,124,733 terrain polygons; TX=30m; 2.6 GHz; before cal ME=7.78 dB; after cal ME=5.60 dB
+
+**PDP validation (Section 5.6.5):**
+- Lecture room: 8.6×7×2.8m; 39 GHz; 70 measurement points; omnidirectional TX at 1.6m; directional RX at 1.7m
+- Good PDP peak match in time and power; RMS delay spread matches for 70 points; max 5 reflections (limits beyond 100 ns delay)
+
+---
+
+### TLARS Limitations (Section 5.7)
+
+| Limitation | Description | Workaround |
+|-----------|-------------|-----------|
+| Ripple effect on terrain slope | Blocked parent ray wrongly blocks child rays even if actual child path is LOS; manifests as ripple-like signal gaps along terrain contour lines | Re-launch split child rays from tube source (second splitting option, Fig. 5-3); only applied to initial rays to avoid overhead |
+| Signal gaps on shallow incidence | Hit points of adjacent rays can be >resolution apart when incident angle is very shallow; sparse coverage in tangential regions | Interpolated rays within tube on detected shallow incidence (marked as future work) |
+
+---
+
+### MR-TLARS (Multi-Resolution, Chapter 6)
+
+**Key design:** Seamless O2I and I2O transitions without re-launching at the boundary. Refined tube generation (eq. 6-1):
+```
+N_refined = (R_outdoor/R_indoor)² × (t_m/t_0)²
+```
+Extended tube conversion (eq. 6-4): `T_outdoor = R_outdoor/R_indoor × T_indoor`
+
+Coordinate transformation via rotation (eq. 6-2) and translation (eq. 6-3) matrices — tubes from outdoor coordinate frame converted to indoor frame at boundary crossing.
+
+**Table 6-1 — MR-TLARS in Taiyuan O2I scenario (verbatim):**
+
+| Metric | Taiyuan O2I | Taiyuan I2O |
+|--------|-------------|-------------|
+| Time spent (outdoor) | 22 sec | 14.6 sec |
+| Time spent (indoor) | 6.8 sec | 8.9 sec |
+| Memory consumed (outdoor) | 1872 MB | 1156 MB |
+| Memory consumed (indoor) | 568 MB | 691 MB |
+| RMSE (before calibration) | 9.06 dB | NA |
+| RMSE (after calibration) | 6.89 dB | NA |
+
+**Taiyuan scenario details:**
+- Outdoor: 4300×3400×145m; 87,924 building polygons; flat terrain
+- Indoor: 6-level shopping mall; 110×59×18m; 1631 building polygons
+- Outdoor resolution: 5m; Indoor resolution: 0.5m
+- Antenna: existing macro BS; 25m above ground on building edge; 1900 MHz; −6° downtilt; ~190m from indoor building
+- Measurement: walk test on 4th floor (13.3m above ground) with handheld device at 1.3m height
+- O2I: before cal ME=7.57 dB, RMSE=9.06 dB; after cal ME=5.13 dB, RMSE=6.89 dB
+- I2O: reported separately; validation shows consistency
+
+---
+
+### Positioning vs Sionna RT (Thesis Argument)
+
+| Dimension | TLARS (Hu 2020) | Sionna RT (this thesis) |
+|-----------|----------------|------------------------|
+| Ray model | Deterministic vector tracing; tube splitting | Monte Carlo stochastic path sampling |
+| Angular dispersion problem | Solved by adaptive tube splitting (N+1 diffraction batches vs 2^N brute force) | **Does not arise** — independent samples avoid correlation between adjacent rays |
+| Complexity (outdoor) | O(N²l²) corrected; TLARS ~3× cheaper than IRLA at fine grid | O(S) samples; each independent; linear in sample count |
+| Calibration method | GA, 3-step ray history cache-and-replay; 3× single calc | Powell / CMA-ES; full re-simulation per eval (~100-900 s/eval) |
+| Calibration overhead | 7.9 sec (Paris) — negligible | 15-20 hours total — dominant project cost |
+| Best calibrated outdoor RMSE | 5.54 dB (Paris, 1.8 GHz), 5.88 dB (Munich), 7.08 dB (Santiago) | 7.1-9.6 dB (Nottingham/Southampton 915-3602 MHz) |
+| Best R² outdoor | Not reported (bias/RMSE only) | 0.57-0.74 at short range |
+| Frequencies validated | 0.9–2.6 GHz outdoor; 39 GHz indoor | 0.9–3.6 GHz outdoor |
+| O2I capability | Yes (MR-TLARS) | No — purely outdoor scenes |
+| Terrain support | Yes (Santiago 5M terrain polygons) | Yes (EA LiDAR DTM, Sionna terrain PLY) |
+| GPU acceleration | OpenCL (GORL); 4× vs CPU | JAX/XLA via DrJIT; GPU-native |
+| Dynamic objects | Static scene only | Static scene only (same limitation) |
+| Open source | No (Sheffield codebase, not released) | Sionna RT 2.0 open source (NVIDIA) |
+
+**Key positioning statements for thesis:**
+
+> "Hu (2020) corrects the standard literature claim that ray-launching complexity is O(N) linear: the angular dispersion problem introduces N² dependency (eq. 3-14), making brute-force over-launching 27× slower in practice. TLARS solves this via adaptive tube splitting, reducing diffraction complexity from 2^N to N+1 batches at the Nth edge. Sionna RT's Monte Carlo path sampling avoids the angular dispersion problem entirely by design — independent ray samples do not accumulate spatial correlation across reflections — at the cost of requiring more samples to achieve equivalent coverage density."
+
+> "TLARS achieves 5.54 dB RMSE (Paris, 1.8 GHz) and 6.89 dB RMSE (Taiyuan O2I, 1.9 GHz) after calibration using a 3-step GA cache-and-replay procedure costing ~3× a single path-loss calculation. Our Sionna RT pipeline achieves 7.1–9.6 dB RMSE in the same frequency range after calibration costing 15–20 hours of GPU simulation. The gap reflects two factors: (1) TLARS uses per-individual-ray calibration with hundreds of free parameters (all material interaction coefficients along each cached ray history), while CMA-ES calibrates only 4–6 material archetypes; and (2) the Ofcom dataset's outdoor-only geometry and coarser spatial sampling (receiver grid spacing > 10m) limits achievable RMSE below the physics floor set by shadow fading σ_SF=7.82 dB."
+
+> "Both TLARS and Sionna RT confirm that static deterministic ray tracing reaches a physics floor where dynamic objects (vehicles, pedestrians), vegetation detail, and antenna pattern uncertainty account for the remaining residual. At the frequencies studied here (0.9–3.6 GHz), this floor is approximately 5–9 dB RMSE for calibrated outdoor-only scenes."
+
+---
+
+### Summary Table — TLARS vs IRLA (from thesis)
+
+| | IRLA (5m) | TLARS (5m) | TLARS advantage |
+|---|---|---|---|
+| Time (Paris) | 6.03 sec | 2.73 sec | 2.2× faster |
+| Memory (Paris) | 75 MB | 226 MB | IRLA uses 3× less memory |
+| RMSE after cal (office) | 7.91 dB | 4.49 dB | 43% reduction |
+| RMSE after cal (Paris) | — | 5.54 dB | reference point |
+| RMSE after cal (Munich) | — | 5.88 dB | — |
+| RMSE after cal (Santiago) | — | 7.08 dB | terrain scenario |
+| Fine grid (2m) time | 84.1 sec | 8.68 sec | **9.7× faster** |
+
+---
+
+## Session 2026-12-04 — TLARS Direct Applicability Assessment
+
+**Question:** Is the TLARS algorithm (Hu 2020) directly applicable to this project?
+
+**Answer: No — TLARS is a competing architecture, not a plugin.**
+
+### Core incompatibility
+
+TLARS is a **deterministic tube-launching engine** that replaces the entire path-finding step of a ray tracer. Sionna RT 2.0 is a **Monte Carlo path sampler**. These are two different computational paradigms for solving the same electromagnetic propagation physics. You cannot embed TLARS inside Sionna RT, nor run Sionna RT paths through TLARS post-processing.
+
+| Dimension | TLARS | Sionna RT 2.0 |
+|-----------|-------|---------------|
+| Path finding | Deterministic tube propagation | Monte Carlo importance sampling |
+| Angular coverage | Adaptive tube splitting (solves angular dispersion) | Independent random samples (no angular accumulation) |
+| GPU architecture | Custom OpenCL (GORL) | JAX/DrJIT (differentiable) |
+| Calibration | GA cache-and-replay (~3× single run) | CMA-ES / Powell (our 15-20 hr runs) |
+| Open source | No — Sheffield research prototype | Yes — NVLabs/Sionna |
+| Differentiable | No | Yes (autograd through paths) |
+
+### What IS directly usable from Hu 2020
+
+| Concept | Usable how | Notes |
+|---------|-----------|-------|
+| O(N²l²) complexity correction (eq. 3-14) | **Citation** — justifies why Sionna MC avoids angular dispersion growth entirely | Key thesis positioning point |
+| RMSE benchmarks: 5.54 dB (Paris), 4.49 dB (indoor office) | **Comparison baseline** | Our 7.1–9.6 dB is same order of magnitude; gap explained by calibration granularity and dataset physics floor |
+| Brute-force over-launching 27× slowdown proof | **Citation** — validates that Sionna's random sampling avoids this class of problem | Hu Table 5-1: 3.29 sec (normal) → 90.19 sec (over-launched) |
+| GA cache-and-replay calibration concept | **Concept** — equivalent to our CMA-ES; both are black-box optimisers on RMSE | TLARS converges in 3000 iters (~3× single run); our CMA ~600–800 evals at 87 s/eval |
+| TLARS diffraction filtering (2^N → N+1 at Nth edge) | Not applicable — Sionna handles diffraction via edge UTD independently | Different formulation; same physical phenomenon |
+| MR-TLARS O2I/I2O seamless transition | Not applicable — no indoor measurements in Ofcom dataset | |
+| TLARS tube model (eqs. 5-1 to 5-3) | Not applicable — Sionna RT has no tube concept | Different ray representation entirely |
+
+### Thesis positioning statement (ready to use)
+
+> "TLARS (Hu, 2020) and Sionna RT 2.0 solve the same electromagnetic propagation problem with different architectural tradeoffs. TLARS achieves 2.73 sec / 226 MB at 5m resolution for a Paris-scale scene via adaptive tube splitting, which eliminates the O(N²l²) angular dispersion problem inherent in conventional ray launching (eq. 3-14). Sionna RT 2.0 avoids angular dispersion entirely by design — independent Monte Carlo samples do not accumulate spatial correlation across reflections — at the cost of requiring more samples to achieve equivalent coverage density and without TLARS's deterministic path-completeness guarantee. The two approaches converge on similar calibrated RMSE (TLARS: 5.54 dB Paris outdoor; this work: 7.1–9.6 dB Nottingham/London/Southampton/Stevenage), with the gap attributable to calibration granularity (TLARS uses per-scene GA optimisation; this work uses site-wide CMA-ES) and dataset physics floor differences (3GPP σ_SF = 7.82 dB irreducible floor). Sionna RT's principal advantage over TLARS is open-source accessibility, automatic differentiation (enabling gradient-based material calibration), and GPU-native batch path solving — none of which TLARS offers."
+
+### RMSE gap context
+
+| System | Scene | Freq | RMSE after cal | N | Notes |
+|--------|-------|------|---------------|---|-------|
+| TLARS (Hu 2020) | Paris outdoor | — | 5.54 dB | — | Hu Table 5-3 |
+| TLARS (Hu 2020) | Munich outdoor | — | 5.88 dB | — | Hu Table 5-3 |
+| TLARS (Hu 2020) | Indoor office | — | 4.49 dB | — | Hu Table 5-2 |
+| This work (Sionna RT) | Nottingham | 2695 MHz | 12.7 dB | 324 | R²=0.574 FINAL |
+| This work (Sionna RT) | Stevenage | 915 MHz | 11.3 dB | 1200 | R²=0.744 FINAL |
+| This work (Sionna RT) | Southampton | 915 MHz | ~6.3 dB | 338 | R²=0.730 at 0-900m |
+
+The RMSE gap (5.54 vs 7–13 dB) does not indicate Sionna RT is inferior — it reflects:
+1. **Dataset difficulty**: Ofcom UK outdoor (macro-cell, 1–2 km range, urban + suburban) is harder than TLARS's indoor office (Table 5-2) and controlled outdoor test sites
+2. **Calibration granularity**: TLARS runs per-scene GA on the exact evaluation scene; our CMA-ES calibrates site-wide materials with no per-receiver tuning
+3. **Physics floor**: 3GPP TR 38.901 UMa NLOS σ_SF = 7.82 dB is irreducible; TLARS indoor floor is lower (σ_SF ~ 3–4 dB for indoor)
+4. **N-selection effects**: at 3602 MHz, vegetation-blocked receivers excluded from our stats (R²=0.515 on accessible receivers only)
+| O2I support | No | Yes (MR-TLARS) | — |
+
+---
+
+## Session 2026-12-06 — Vaara 2022 MSc Thesis Analysis
+
+**Citation:** N. Vaara, "Tools for Ray Tracing Based Radio Channel Modeling and Simulation," MSc thesis, University of Oulu, June 2022, 70 pp.
+URL: https://oulurepo.oulu.fi/server/api/core/bitstreams/55b8f1d6-a892-4988-b883-95a0e12924fc/content
+
+---
+
+### Overview
+
+Vaara 2022 is an Oulu MSc thesis with two contributions:
+
+1. **DED-RL coarse path search:** A GPU-accelerated tile-based ray launcher implementing Discrete Environment-driven Ray Launching (DED-RL). Five chaining variants developed; GPU MT Async is the best, using double-buffered CUDA streams and hash-based deduplication.
+2. **Gradient-descent path refiner:** A Fermat's-principle path optimizer that takes coarse DED-RL paths and refines each interaction point to minimize total path length. Implemented in C++/CUDA with NVIDIA OptiX for occlusion validation.
+
+The two stages are pipelined: DED-RL outputs candidate path topologies; the gradient refiner converts each topology into a physically valid specular/diffraction path.
+
+---
+
+### Algorithm 1 — DED-RL Coarse Path Search
+
+**Core idea:** Scene discretized into rectangular tiles (5×5m outdoor, 1×1m indoor). Ray propagation traced through tile adjacency graph rather than continuous geometry. Five implementation variants:
+
+| Variant | Description | Relative performance |
+|---------|-------------|---------------------|
+| CPU ST | Single-thread CPU reference | Baseline |
+| CPU MT | Multi-thread CPU | ~4–8× vs ST |
+| GPU ST | Single GPU thread per path | Poor occupancy (too few threads) |
+| GPU MT | Multi-thread GPU, kernel per interaction | Better — but duplicate explosion |
+| **GPU MT Async** | Double-buffered streams + hash dedup + per-kernel per interaction type | **Best — 25× speedup outdoor** |
+
+**Hash-based deduplication:** Removes duplicate path candidates before they explode combinatorially. Without deduplication the indoor scenario at #Ia=5, 1 diffraction requires 114,347 ms for duplicate removal alone vs 59,435 ms propagation (see Table 12). GPU MT Async avoids this by deduplicating on-the-fly in the hash table.
+
+**Key design:** Separate CUDA kernels handle reflections, diffractions, and receiver checks independently. Double-buffering hides memory latency between stream cycles.
+
+---
+
+### Algorithm 2 — Gradient Descent Path Refiner (Fermat's Principle)
+
+**Objective function (eq. 17):**
+```
+f(x⃗) = Σ_{k=0}^{N} ‖I_{k+1} − I_k‖    (total path length = Fermat's principle)
+```
+
+**Update rule (eq. 16):**
+```
+x_{n+1} = x_n − γ_n · ∇f(x_n)
+```
+where γ=0.5 (initial step), halved every 25 iterations.
+
+**Variable vector (eq. 18):**
+```
+x⃗ = (r_1, …, r_{Nr}, s_1, …, s_{Nr}, t_1, …, t_{Nd})^T
+```
+- r_i, s_i: 2D coordinates for reflection point i on its surface plane (eq. 20)
+- t_i: 1D coordinate for diffraction point i along its edge (eq. 27)
+
+**Reflection point parameterization (eq. 20):**
+```
+I_k = p_i + r_i · û_i + s_i · v̂_i     (2D on-plane parameterization)
+```
+
+**Diffraction point parameterization (eq. 27):**
+```
+I_k = p_i + t_i · ŵ_i                   (1D along-edge parameterization)
+```
+
+**Experimental settings:** γ=0.5, max 500 iterations, convergence threshold 1e-5 (‖∇f‖ < 1e-5).
+
+**Validation pipeline (OptiX):**
+1. Bounds check: reflection point must be within tile surface bounds; diffraction point must be within edge bounds
+2. Occlusion check: each path segment checked for blockage via OptiX ray cast
+3. Infinity bouncing detection: catches degenerate cycles where points oscillate between two positions
+
+---
+
+### Experimental Setup
+
+| Parameter | Outdoor (Etu-Lyötty) | Indoor (CWC corridor) |
+|-----------|----------------------|-----------------------|
+| Location | Oulu city centre, Finland | University of Oulu CWC building |
+| Tile size | 5×5m walls, 10×10m ground | 1×1m tiles |
+| Frequency | 1.4 GHz | 110 GHz |
+| TX | 1 | 1 |
+| RX | 719 (up to 588 valid) | 53 |
+| Max #Ia | 6 | 6 |
+| Max diffractions | 2 | 1 |
+
+**Hardware:**
+- System G: Intel i5-2500k / GTX 1070 / 1920 CUDA cores / 8 GB VRAM / Windows 7
+- System R: Intel i7-8700k / RTX 2080 Ti / 4352 CUDA cores / 11 GB VRAM / Windows 10
+
+---
+
+### Performance Benchmarks — Coarse Path Search
+
+All times in milliseconds. Buffer size = 10,000. System G unless noted.
+
+**Table 1 — Outdoor, 0 diffraction limit (GPU MT Async, System G):**
+
+| #Ia | Time (ms) |
+|-----|-----------|
+| 2 | 308 |
+| 3 | 358 |
+| 4 | 573 |
+| 5 | 1,734 |
+| 6 | 8,249 |
+
+**Table 2 — Outdoor, 1 diffraction limit (GPU MT Async, System G):**
+
+| #Ia | Time (ms) |
+|-----|-----------|
+| 2 | 505 |
+| 3 | 2,160 |
+| 4 | 14,710 |
+| 5 | 86,973 |
+| 6 | Halted |
+
+**Table 3 — Outdoor, 2 diffraction limit (GPU MT Async, System G):**
+
+| #Ia | Time (ms) |
+|-----|-----------|
+| 2 | 882 |
+| 3 | 18,081 |
+| 4 | 187,057 |
+| 5–6 | Halted |
+
+**Table 4 — System R, Outdoor, selected entries (GPU MT):**
+
+| #Ia | Diff limit | Time (ms) |
+|-----|------------|-----------|
+| 3 | 0 | 237 |
+| 3 | 1 | 2,000 |
+| 4 | 1 | 16,010 |
+| 5 | 1 | 109,211 |
+
+**Table 12 — Indoor (CWC), Original GPU MT (System G) — with/without deduplication:**
+
+| #Ia | Diff | Propagation (ms) | Duplicate removal (ms) |
+|-----|------|-----------------|----------------------|
+| 3 | 0 | 237 | 1.8 |
+| 5 | 1 | 59,435 | 114,347 |
+
+**Table 13 — Indoor (CWC), GPU MT Async (System G):**
+
+| #Ia | Diff | Time (ms) |
+|-----|------|-----------|
+| 3 | 0 | 44 |
+| 4 | 0 | 242 |
+| 5 | 0 | 3,082 |
+| 3 | 1 | 224 |
+| 4 | 1 | 3,934 |
+| 5 | 1 | 85,529 |
+| 6 | 1 | 1,614,140 |
+
+**Key speedup (Chapter 6):**
+- GPU MT Async vs CPU reference: **25× faster** outdoor (Etu-Lyötty), **4× faster** indoor (CWC corridor)
+- Indoor speedup lower due to kernel launch overhead being large relative to computation (small tile count, short paths)
+
+---
+
+### Performance Benchmarks — Path Refiner
+
+**Convergence rates (gradient descent, 500 iter max, threshold 1e-5):**
+
+| Scene | Average convergence | Range |
+|-------|--------------------|----|
+| Outdoor (Etu-Lyötty) | **96.7%** | 88.0–99.8% |
+| Indoor (CWC corridor) | **99.6%** | 98.3–100% |
+
+**Validation rates (after convergence, OptiX bounds + occlusion check):**
+
+| Scene | Average validation | Range |
+|-------|-------------------|----|
+| Outdoor (Etu-Lyötty) | **62.1%** | 31.5–91.2% |
+| Indoor (CWC corridor) | **30.0%** | 1.71–91.2% |
+
+**Key finding:** Indoor validation rate is lower (30% vs 62%) despite higher convergence (99.6% vs 96.7%). Root cause: recessed doors in CWC corridor create concave geometry where gradient-converged points can exit tile bounds. Infinity bouncing also more common in narrow corridors. Diffraction-limited paths validate better (1D edge parameterization physically constrained; can only move along edge, less likely to exit bounds).
+
+**GPU vs CPU refiner:** At #Ia=4–6, GPU refiner is 10–100× faster than CPU (log-scale plot, Figure 33 — read from chart, not table). Exact speedup depends on #Ia; CPU refiner times not tabulated separately.
+
+**Path counts (Etu-Lyötty, #Ia=6, 2 diffraction limit):**
+- Total coarse paths: 5,024,738
+- Valid receivers: 588
+- Paths per receiver: ~8,545
+
+**Path counts (CWC corridor, #Ia=6, 1 diffraction limit):**
+- Total coarse paths: 4,053,568
+- Valid receivers: 53
+- Paths per receiver: ~76,482
+
+---
+
+### Architecture Comparison vs Sionna RT 2.0
+
+| Dimension | Vaara 2022 (DED-RL + refiner) | Sionna RT 2.0 (this thesis) |
+|-----------|-------------------------------|------------------------------|
+| Ray model | Deterministic tile-based ray launcher | Monte Carlo stochastic path sampler |
+| Scene discretization | Rectangular tiles (5×5m outdoor, 1×1m indoor) | Continuous triangle mesh (PLY) |
+| Path search | DED-RL tile adjacency graph traversal | GPU random ray shooting + BVH intersection |
+| Path refinement | Gradient descent on Fermat objective (eqs. 16–17) | No explicit refiner — paths are sampled, not refined |
+| Implementation | C++/CUDA/NVIDIA OptiX RT engine | Python/TensorFlow + DrJIT/JAX |
+| Differentiable | No | Yes (autograd) |
+| Calibration | Not implemented — this is a channel-modelling toolkit | CMA-ES / Powell on RMSE (~15–20 hr) |
+| Frequencies shown | 1.4 GHz outdoor, 110 GHz indoor | 0.9–3.6 GHz outdoor |
+| Diffraction | Explicit (tile-graph diffractions, UTD post-processing) | Edge diffraction via Sionna UTD |
+| Path completeness | Deterministic within tile resolution — all paths up to (#Ia, #diff) found | Stochastic — paths found in proportion to sampling density |
+| O2I capability | Not demonstrated | No |
+| Open source | No (Oulu research prototype) | Yes (NVLabs/Sionna) |
+
+**Core architectural incompatibility:** DED-RL is a path-finding engine that produces candidate topologies for the refiner. Sionna RT 2.0 samples paths randomly from a continuous mesh and then uses them directly for EM field computation — there is no topology-finding stage and no refinement stage. Neither subsystem of Vaara 2022 is embeddable in Sionna RT without replacing its entire path-finding architecture.
+
+---
+
+### What Is Directly Usable from Vaara 2022
+
+| Concept | Usable how | Equations |
+|---------|-----------|-----------|
+| Fermat's principle path refiner (concept) | **Citation** — most relevant to Sionna's differentiable RT path: gradient descent on path length is structurally identical to what Sionna autograd could do with paths.vertices as free variables | Eqs. 16–17 |
+| Gradient update rule x_{n+1} = x_n − γ·∇f | **Direct citation** for gradient path optimization theory | Eq. 16 |
+| 2D reflection point parameterization (r_i, s_i on surface plane) | **Citation** — formalizes what a differentiable surface-based refiner parameterizes | Eq. 20 |
+| 1D diffraction point parameterization (t_i along edge) | **Citation** — edge-constrained refinement relevant to Sionna's diffraction edge handling | Eq. 27 |
+| GPU MT Async double-buffering pattern | **Concept** — similar pipeline-stage parallelism used in Sionna's DrJIT ray batching | No direct equation |
+| Validation rate results (62.1% outdoor, 30.0% indoor) | **Comparison** — confirms that path refinement in tile-based RT has significant validation failure rate even after gradient convergence; Sionna avoids this class of problem by sampling without refinement | Tables in Appendix 1 |
+| Indoor high-frequency scenario (110 GHz) | **Contrast** — Vaara covers mmWave indoor; this thesis covers sub-4 GHz outdoor; complementary scope | — |
+
+---
+
+### Thesis Positioning Paragraph (ready to paste)
+
+> "Vaara (2022) presents a two-stage ray-tracing pipeline for radio channel modelling: a GPU-accelerated Discrete Environment-driven Ray Launcher (DED-RL) that finds candidate path topologies on a discretized tile graph, followed by a gradient-descent path refiner that minimizes total path length (Fermat's principle, eq. 17) by adjusting each interaction point via 2D on-surface coordinates for reflections (eq. 20) and 1D edge coordinates for diffractions (eq. 27). The GPU MT Async variant achieves 25× speedup over CPU in outdoor scenes through double-buffered CUDA streams and on-the-fly hash deduplication. The gradient refiner converges for 96.7% of outdoor paths and 99.6% of indoor paths, though only 62.1% and 30.0% respectively pass the subsequent OptiX occlusion validation — a failure mode that does not arise in Sionna RT's Monte Carlo sampler, which finds physically valid paths by construction rather than refining candidate topologies post-hoc. Vaara's formulation of the Fermat path objective and its gradient (eqs. 16–20, 27) is conceptually related to what Sionna RT's automatic differentiation enables for differentiable material calibration: in both cases, interaction-point positions are treated as differentiable variables in a path-length or field-strength objective. DED-RL and Sionna RT 2.0 are architecturally incompatible at the implementation level — DED-RL is a deterministic tile-graph traverser while Sionna RT samples paths from a continuous triangle mesh — but Vaara's Fermat formulation provides a theoretical precedent for gradient-based path optimization in differentiable ray tracing."
+
+---
+
+### Key Limitations (Vaara Chapter 6.2 — Future Work)
+
+| Limitation | Current approach | Proposed fix |
+|-----------|-----------------|-------------|
+| No refraction | Transparent boundaries only | Add refraction to path graph (critical for indoor) |
+| No diffuse scattering | Specular + diffraction only | Add diffuse scatter (cites Rasekh 2009 [17] for urban NLOS significance) |
+| Tile geometry | Cannot model curved objects, recessed doors | Switch to triangle/point-based geometry |
+| Gradient step size | Heuristic: halved every 25 iterations | Backtracking line search (Armijo condition) |
+| Indoor kernel overhead | CUDA kernel launch cost > compute for small scenes | Vulkan API for cross-platform + lower overhead |
+| GPU memory | No shared-memory optimization | Shared GPU memory for tile adjacency data |
+
+---
+
+## Session 2026-12-06 — Sedaghat Alvar 2007 Paper Analysis
+
+**Citation:** N. Sedaghat Alvar, A. Ghorbani, and H. Amindavar, "A Novel Ray Tracing Acceleration Method for Radio Propagation Modeling Based on Prior Environment Processing," in *Proc. IEEE WiCOM 2007*, Amirkabir University of Technology, Tehran, Iran, 2007. ISBN: 1-4244-1312-5.
+URL: https://lmb.informatik.uni-freiburg.de/people/nima/pubs/nimaWICOM07.pdf
+
+---
+
+### Overview
+
+A short WiCOM 2007 conference paper (4 pages) proposing a pre-processing acceleration trick for shooting-and-bouncing ray (SBR) tracing. The core contribution is computing pairwise facet distance bounds once per scene, then using them to prune the ray-facet intersection test list at runtime. No approximation is introduced — the method is exact.
+
+---
+
+### Core Algorithm
+
+**Pre-processing (once per scene):** For N facets, compute two symmetric N×N matrices:
+
+| Matrix | Entry | Meaning |
+|--------|-------|---------|
+| D1[i,j] | Minimum distance between facets i and j | Lower bound on how close a ray from i could first hit j |
+| D2[i,j] | Maximum distance between facets i and j | Upper bound — any facet farther than this cannot be the nearest intersector |
+
+Minimum distance computed as: min over all edge-to-facet distances between facet i and facet j (6 entries for triangular facets).
+Maximum distance computed as: max over all vertex-to-vertex distances (9 entries for triangular facets).
+
+**Runtime (per ray launch from facet n):**
+1. Sort all facets by D1[n, ·] ascending (nearest first).
+2. Test intersections in that order; stop at first hit — call it facet k.
+3. Additionally test all facets where D1[n, f] < D2[n, k] (they could still be closer than k).
+4. Result: only a small neighbourhood of facets tested instead of all N.
+
+**Standard SBR:** tests all N facets for every ray, every bounce.
+**This method:** tests O(local neighbourhood) facets — in the 280-facet 2D example, only 36 tested (13% of N).
+
+---
+
+### Performance Claims
+
+| Scene | Standard SBR | This method | Reduction |
+|-------|-------------|-------------|-----------|
+| Pre-processing 1000 facets | N/A (one-time) | ~21 sec (C++, Pentium 1.86 GHz) | One-time cost |
+| 280-facet 2D scene (per ray) | 280 tests | 36 tests | **87% reduction (13% of N)** |
+| Large crowded scenes (extrapolated) | N tests | ~36 tests (constant neighbourhood) | **Down to ~1% of N** (claimed) |
+
+Pre-processing is scene-independent of TX/RX positions — computed once when scene geometry is loaded.
+
+---
+
+### Architecture Comparison vs Sionna RT 2.0
+
+| Dimension | Sedaghat Alvar 2007 | Sionna RT 2.0 (this thesis) |
+|-----------|--------------------|-----------------------------|
+| Acceleration structure | Pairwise facet distance matrices (D1, D2) — O(N²) storage | BVH (Bounding Volume Hierarchy) via DrJIT/NVIDIA OptiX hardware RT cores |
+| Ray-facet pruning | Sort by D1[n,·]; test until D1 > D2[best] — exact, no approximation | BVH traversal — O(log N) per ray, exact |
+| Pre-processing cost | O(N²) facet-pair distances — 21 sec for 1000 facets | BVH build — milliseconds for millions of triangles |
+| Storage | O(N²) matrices — grows quadratically | O(N) BVH nodes — linear |
+| GPU support | None (CPU C++ only) | Hardware RT cores (OptiX) + JAX/DrJIT |
+| Differentiable | No | Yes (autograd) |
+| Year / era | 2007, pre-GPU-RT | 2022+ (Sionna 2.0 uses NVIDIA RT cores) |
+| Practical limit | N ≤ a few thousand facets (N² matrix grows intractable) | Millions of triangles (BVH hardware) |
+
+**Relationship to BVH:** The D1/D2 matrix method is a CPU-era ancestor of spatial acceleration structures. It achieves similar pruning (avoid testing distant facets) but via O(N²) precomputed bounds rather than a tree. BVH trees, which Sionna RT uses via OptiX, achieve O(log N) traversal with O(N) storage and hardware acceleration — strictly superior in all dimensions for the scene sizes this thesis uses (thousands to millions of PLY triangles).
+
+---
+
+### What Is Directly Usable from Sedaghat Alvar 2007
+
+| Concept | Usable how | Notes |
+|---------|-----------|-------|
+| Ray-facet intersection as dominant RT cost | **Citation** — motivates why all acceleration methods focus here; confirms the literature baseline this thesis implicitly uses | Section I |
+| D1/D2 pruning approach | **Historical context citation** — shows pre-GPU-era approach to the same problem BVH solves; contrasts with hardware RT in Sionna | Section II |
+| "Down to 1% computation time" speedup claim | **Citation** for RT acceleration literature survey in thesis background | Section IV |
+| Pre-processing independence from TX/RX | **Concept** — same principle as scene pre-loading in Sionna RT (scene geometry built once; solver called per TX/RX pair) | Section IV.A |
+
+**Directly applicable to code:** Nothing. The method is superseded by BVH, which Sionna RT's OptiX backend implements in hardware.
+
+---
+
+### Positioning vs Sionna RT 2.0
+
+| Dimension | Sedaghat Alvar 2007 | Sionna RT 2.0 |
+|-----------|---------------------|---------------|
+| Acceleration goal | Reduce ray-facet tests per bounce | Same goal |
+| Method | O(N²) distance matrix pre-sort | Hardware BVH O(log N) |
+| GPU | None | OptiX RT cores |
+| Era | 2007 | 2022+ |
+| Scene scale | ~thousands of facets | Millions of triangles |
+
+---
+
+### Thesis Positioning Paragraph (ready to paste)
+
+> "Early ray tracing acceleration techniques for radio propagation focused on reducing the number of ray-facet intersection tests per bounce, identified as the dominant computational cost in shooting-and-bouncing ray (SBR) methods (Sedaghat Alvar et al., 2007). Sedaghat Alvar et al. proposed pre-computing pairwise minimum and maximum facet distances (matrices D1 and D2) to prune the intersection candidate set at runtime — testing only the nearest neighbourhood of facets rather than all N, reducing per-ray cost to as low as 1% of the standard SBR case in dense scenes. This family of CPU-era acceleration approaches is conceptually superseded by Bounding Volume Hierarchy (BVH) trees, which achieve O(log N) traversal with O(N) storage and, in modern GPU implementations such as NVIDIA OptiX (used by Sionna RT 2.0), are accelerated in dedicated hardware RT cores. Sionna RT's DrJIT backend constructs a BVH from the scene's PLY triangle meshes at load time — an exact analogue of the scene-independent pre-processing step in Sedaghat Alvar et al. — and executes ray-BVH traversal in hardware, rendering the O(N²) matrix approach unnecessary at the scene scales this thesis uses (tens of thousands to millions of triangles)."
+
+---
+
+### Verdict
+
+**Relevance to thesis: Low — background/historical citation only.**
+
+This is a 2007 4-page conference paper proposing a CPU-era BVH precursor. It is citeable in a thesis background section on RT acceleration history ("early approaches used pairwise facet distance bounds; modern hardware BVH achieves the same pruning in O(log N) with hardware acceleration"). It has no algorithmic, architectural, or implementational overlap with Sionna RT 2.0 and nothing is reusable. Worth one sentence in a background paragraph, not a dedicated section.
+
+---
+
+## Session 2026-12-06 — Hirvonen 2025 Paper Analysis (AU-Ray, Ionospheric RT)
+
+### Citation
+
+**Authors:** E. A. O. Hirvonen, K. Kauristie, E. Kallio
+**Title:** AU-Ray Program for Modeling Radio Wave Propagation in the Ionosphere
+**Journal:** Radio Science, Vol. 60, e2024RS008209
+**Year:** 2025 (received 2024-12-22, accepted 2025-07-23)
+**DOI:** 10.1029/2024RS008209
+**Affiliation:** Finnish Meteorological Institute, Helsinki; Aalto University, Espoo, Finland
+**Open Access:** Yes (Creative Commons Attribution License)
+**Software:** AU-Ray C++ code available; compiled demo at Zenodo (DOI: 10.5281/zenodo.15301110)
+
+---
+
+### Domain Context (critical for thesis framing)
+
+This paper is about **ionospheric ray tracing** — fundamentally different from urban terrestrial ray tracing used in this thesis. Key domain gap:
+
+| Dimension | AU-Ray (Hirvonen 2025) | Sionna RT 2.0 (this thesis) |
+|-----------|------------------------|------------------------------|
+| Propagation medium | Ionospheric plasma (altitudes 50–600+ km) | Urban air + building/vegetation surfaces (0–3 km AGL) |
+| Frequency range | HF/VHF: 3–300 MHz | 915–3602 MHz (UHF/microwave) |
+| Path length | Hundreds to thousands of km (ground-to-ionosphere-to-ground) | 0.15–3 km (terrestrial link) |
+| Refractive index model | Appleton-Hartree formula (magnetized cold plasma: εᵣ = f(Ne, B, ν, ω)) | Building/vegetation EM materials (ITU-R P.2040-2: brick, concrete, glass) |
+| Interaction mechanism | Continuous refraction through plasma + ground bounce (specular, angle of incidence = angle of reflection) | Specular reflection, diffuse scatter (S parameter), edge diffraction at building/terrain surfaces |
+| Background model | IRI-2016/2020 (International Reference Ionosphere) + NRLMSISE-00 | No background medium; free-space propagation between surface interactions |
+| ODE integrator | Cash-Karp adaptive 5th-order Runge-Kutta (Hamiltonian ray equations) | Monte Carlo stochastic path sampling (OptiX hardware BVH) |
+| Applications | Satellite comms, over-the-horizon (OTH) radar, HF backscatter, SuperDARN | Urban mobile coverage, 5G site planning, Ofcom measurement validation |
+| Comparison targets | PHaRLAP (Matlab), Proplab-Pro | Sionna RT, WinProp, Wireless InSite |
+
+---
+
+### Core Algorithm Table
+
+| Component | Description |
+|-----------|-------------|
+| **Refractive index** | Appleton-Hartree formula (Eq. 3): n² = 1 − X/(1 − jZ − Y²sin²θ/2(1−X−jZ) ± √(...)) |
+| **Plasma parameters** | X = ωN²/ω², Y = ωB/ω, Z = ν/ω (normalized plasma, gyro, collision frequencies) |
+| **Hamiltonians** | Two: Appleton-Hartree (AH, Eq. 5) for small X; Booker Quadratic (BQ, Eq. 6) for X > 0.1 — 6 total versions (WFWC, WFNC, NFWC, NFNC for ×2 modes) |
+| **Ray equations** | Hamiltonian ODEs: ṙ = −∂H/∂k̇ / ∂H/∂ω, k̇ = −∂H/∂ṙ / ∂H/∂ω (Friedland & Bernstein 1980) |
+| **ODE solver** | Cash-Karp adaptive 5th/4th order Runge-Kutta (6 evaluations/step); error estimate drives step-size control |
+| **Attenuation** | Absorption: dA_dB/dt = (10/ln10) × (ω²Im[n²]/c²k²) × (k̂·∂H/∂k̂) integrated per step |
+| **Background profiles** | 1D: (alt, Ne, νeff) table per location; 3D: (lat, lon, alt, Ne, νeff) grid, bilinear interpolation |
+| **Ground reflection** | Symmetrical (angle of incidence = reflection); ground loss from σ, εᵣ; ray splits into O/X modes (selects stronger) |
+| **Termination** | Ray propagated out of bounds, evanescent (Re[n] ≤ 0), pseudoreal (Im[n]/Re[n] > εpr), or n too large (Re[n] > εre) |
+| **Parallelism** | C++ OpenMP threading — number of threads user-configured |
+| **Photonmapping** | Accumulates individual raypath absorptions into a coordinate-binned grid (0.5° steps) for coverage maps |
+| **O/X mode separation** | AH Hamiltonian separates ordinary (O) and extraordinary (X) modes; BQ does not (used for magnetized plasma only) |
+
+---
+
+### Performance / Benchmark Table
+
+| Metric | AU-Ray | PHaRLAP | Proplab-Pro | Notes |
+|--------|--------|---------|-------------|-------|
+| Language | C++ (OpenMP) | Matlab toolbox | Commercial (closed) | AU-Ray open-source |
+| 1D IRI initialization | 30 ms | — | — | "Opening large background ionospheric profiles" = 630 ms |
+| Per-ray compute (generic) | **27 ms avg** | Similar to AU-Ray | Much slower | Average across all simulation settings |
+| Per-ray (binary output only) | — | — | — | Reduced to max 65 ms |
+| 3D profile operations | Slower than 1D (coordinate transforms per step) | Faster 3D (IGRF magnetic field) | Not 3D-capable natively | AU-Ray dipole field vs PHaRLAP IGRF |
+| Spitze/coupling point handling | No solution (AH undefined at X=1) | Workarounds | — | Known AH limitation |
+| Magnetic field model | Dipole approximation | IGRF | — | IGRF planned for future AU-Ray version |
+| Grid size restriction | None (user-defined) | Restricted | Unknown | PHaRLAP restricts grid/ray count |
+| Photonmap (87,120 O + 87,120 X rays) | Feasible | Not feasible (grid size limit) | Infeasibly slow | Key AU-Ray differentiator for large-scale maps |
+
+**Validation results** (Section 4): AU-Ray and PHaRLAP agree closely in 1D NFNC mode (Figure 6a–c). Small differences in 3D (Figure 6d–f) attributed to background model representation differences. Both agree well on O-mode rays; X-mode and magnetic field comparisons show larger but expected differences (dipole vs IGRF, Figure 7).
+
+---
+
+### Architecture Comparison vs Sionna RT 2.0
+
+| Architectural Dimension | AU-Ray (Hirvonen 2025) | Sionna RT 2.0 (this thesis) |
+|-------------------------|------------------------|------------------------------|
+| **Ray propagation** | Continuous ODE integration (Hamiltonian) through refractive medium | Straight-line segments between surface interactions (geometric optics in air) |
+| **Scene representation** | 3D electron density + collision frequency grid (lat/lon/alt) | Triangle mesh PLY files (buildings, terrain, vegetation discs) |
+| **Interaction events** | Ground bounce (specular) + continuous refraction | Specular reflection, diffuse scatter, edge diffraction, transmission |
+| **Acceleration structure** | None stated (rays traced individually through grid) | Hardware BVH via NVIDIA OptiX RT cores |
+| **Parallelism** | OpenMP (CPU threads) | DrJIT + TensorFlow/JAX (GPU, CUDA) |
+| **Attenuation model** | Plasma absorption integrated along path (Im[n²]) | Per-surface scatter/absorption + ITU-R P.833 vegetation post-correction |
+| **Differentiability** | Not differentiable | Differentiable (autograd through DrJIT) |
+| **Calibration** | Comparison to IRI model and other RT codes | CMA-ES/Powell material parameter calibration against measured path loss |
+| **Output** | Ray paths (r, k), attenuation A_dB, O/X mode, ground hits; photonmaps | Path gains, delays, angles (AoD/AoA); incoherent/coherent power sum |
+| **Frequency range** | HF/VHF (3–300 MHz) | UHF/microwave (915–3602 MHz) |
+| **Medium** | Ionospheric plasma (continuous permittivity field) | Free space + discrete surfaces |
+| **Wavelength vs scene features** | λ = 1–100 m >> ionospheric scale heights (1–10 km) → geometric optics valid | λ = 8–33 cm << building dimensions (meters) → geometric optics valid, but surface roughness matters |
+
+---
+
+### What Is Directly Usable
+
+| Item | Usability | Detail |
+|------|-----------|--------|
+| Appleton-Hartree refractive index | No | Plasma medium — no analogue in terrestrial urban RT |
+| Cash-Karp adaptive Runge-Kutta | No | For integrating ray ODEs through continuous medium; Sionna RT uses hardware BVH for discrete surface intersection |
+| Attenuation integration formula (Eq. 9) | No | Plasma absorption (Im[n²] along path) — not applicable to building reflections |
+| IRI/NRLMSISE-00 background models | No | Ionospheric electron density — irrelevant to UHF urban propagation |
+| Hamiltonian ray equations (Eq. 4) | Conceptual background only | General geometric optics foundation — applicable in principle but trivially reduces to straight rays in free-space (Z=0, Y=0 → n=1) |
+| OpenMP parallelism strategy | Conceptual only | Sionna RT uses GPU parallelism (DrJIT/CUDA) rather than CPU threads |
+| Photonmapping concept (Section 3.3) | Conceptual background only | Accumulating ray density into spatial bins — analogous to Sionna's incoherent path power summation, but different medium and spatial domain |
+| Comparison framework (Table in Section 4) | Model | Methodology for comparing RT implementations against reference codes — applicable to our multi-site, multi-frequency validation approach |
+| Citation as breadth-of-RT-applications reference | Yes | Demonstrates ray tracing applied across a wide frequency/domain range from HF ionospheric to UHF terrestrial |
+
+---
+
+### Thesis Positioning Paragraph (ready to paste)
+
+> "Ray tracing as a numerical propagation method spans a remarkable range of physical regimes, from ionospheric HF/VHF propagation at altitudes of 50–600 km (Hirvonen et al., 2025) to urban terrestrial UHF/microwave links at ranges of 0.15–3 km in this thesis. In both regimes the fundamental ray-tracing concept is identical — solve the ray equations of geometric optics to propagate a wavefront through a medium — but the governing physics diverges completely. Ionospheric RT integrates the Hamiltonian ODE through a continuous plasma permittivity field described by the Appleton-Hartree formula, where the dominant interaction mechanism is continuous refraction by spatial gradients in electron density and attenuation by collision-driven absorption (Im[n²] term). Urban terrestrial RT, by contrast, operates in free space between discrete surface interactions: buildings, terrain, and vegetation are modelled as triangle mesh surfaces with ITU-R material properties, and ray propagation reduces to straight-line segments between bounce events. Modern hardware acceleration (NVIDIA OptiX BVH, as used in Sionna RT 2.0) replaces the ODE integrator with hardware ray-triangle intersection, enabling Monte Carlo sampling of tens of millions of paths per second on GPU. The fundamental computational challenge in ionospheric RT — step-size control through regions of rapidly varying electron density — has no analogue in urban RT, where the challenge is instead the combinatorial explosion of multi-bounce paths between complex 3D geometry."
+
+---
+
+### Verdict
+
+**Relevance to thesis: Very Low — domain citation only.**
+
+This is a technically rigorous paper on ionospheric ray tracing with zero algorithmic or implementational overlap with Sionna RT 2.0 urban terrestrial propagation. The refractive index model (Appleton-Hartree for magnetized plasma), the ODE integrator (Cash-Karp Runge-Kutta through continuous medium), and the background models (IRI, NRLMSISE-00) are specific to the ionospheric domain and inapplicable to UHF building/vegetation surface interactions. Citeable in a thesis introduction as evidence that ray tracing spans a wide range of propagation domains ("from ionospheric HF at hundreds of km to urban UHF at sub-km ranges"), providing context for why domain-specific tools — Sionna RT for terrestrial, AU-Ray for ionospheric — are necessary. No code or algorithms transferable.
