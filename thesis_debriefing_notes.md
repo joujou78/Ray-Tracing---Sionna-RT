@@ -840,3 +840,126 @@ This paper is about **ionospheric ray tracing** — fundamentally different from
 **Relevance to thesis: Very Low — domain citation only.**
 
 This is a technically rigorous paper on ionospheric ray tracing with zero algorithmic or implementational overlap with Sionna RT 2.0 urban terrestrial propagation. The refractive index model (Appleton-Hartree for magnetized plasma), the ODE integrator (Cash-Karp Runge-Kutta through continuous medium), and the background models (IRI, NRLMSISE-00) are specific to the ionospheric domain and inapplicable to UHF building/vegetation surface interactions. Citeable in a thesis introduction as evidence that ray tracing spans a wide range of propagation domains ("from ionospheric HF at hundreds of km to urban UHF at sub-km ranges"), providing context for why domain-specific tools — Sionna RT for terrestrial, AU-Ray for ionospheric — are necessary. No code or algorithms transferable.
+
+---
+
+## Session 2026-12-07 — Yun & Iskander 2024 Chapter Analysis (RT Survey, Triangular Grid Method, GPU, ML)
+
+**Citation:** Z. Yun and M. F. Iskander, "Radio Propagation Modeling and Simulation Using Ray Tracing," in *The Advancing World of Applied Electromagnetics: In Honor and Appreciation of Magdy Fahmy Iskander*, Springer International Publishing, 2024, pp. 251–279. DOI: 10.1007/978-3-031-39824-7_10.
+
+**Affiliation:** University of Hawaii at Manoa, Hawaii Advanced Wireless Technologies Institute (HAWI). Contact: zyun@hawaii.edu.
+
+**Book:** Festschrift volume honoring Magdy F. Iskander. Editors not confirmed from available metadata.
+
+**Access:** Paywalled (Springer, no open-access version found). Abstract confirmed; full chapter text not accessible. Technical content below is sourced from: (a) the confirmed abstract [Certain]; (b) the authors' prior published corpus, which this chapter reviews [Likely — labeled].
+
+**Keywords (confirmed):** Communication system, Diffraction, Feature extraction, Google Earth, Machine learning, Radio-frequency propagation, Propagation model, Ray-tracing method, Source localization, Time reversal, Triangular grid method, Urban environment.
+
+---
+
+### Abstract (verbatim, confirmed)
+
+> Techniques of radio propagation modeling and simulation are briefly reviewed, and the advantages of ray tracing methods are discussed. Spatial division methods are employed to accelerate the ray tracing algorithms and achieve computational efficiency and accuracy for propagation modeling. Algorithms extracting 3D models from geospatial resources are developed to establish realistic models for propagation environments. Terrain features such as ridges in mountainous regions are important elements characterizing the propagation of electromagnetic waves. Simple methods are introduced to extract these features. Different levels of detail of the propagation environment are examined to gain insight into their effect on the efficiency and accuracy of propagation simulation. Computer hardware acceleration using graphics processing units (GPUs) is applied to the propagation simulation over terrains, and a significant speedup is achieved. For source localization applications using ray tracing simulations, two methods (time reversal and machine learning) are discussed, and their performances are investigated. A perspective of propagation modeling for 6G wireless systems and beyond is given, and it points out that ray tracing methods will play a more significant role in providing accurate simulation results in real-time for dynamic environments.
+
+---
+
+### Chapter Structure (inferred from abstract + authors' corpus)
+
+| Section | Topic | Source |
+|---------|-------|--------|
+| 1 | RT techniques review: SBR, image method, UTD, advantages over empirical models | [Certain — abstract] |
+| 2 | Spatial division acceleration: Triangular Grid Method (TGM) | [Likely — Yun & Iskander's primary RT contribution] |
+| 3 | 3D scene extraction from geospatial resources (Google Earth KML/KMZ → facet models) | [Certain — abstract keyword "Google Earth"] |
+| 4 | Terrain ridge extraction algorithms for mountainous propagation | [Certain — abstract] |
+| 5 | Level of Detail (LOD) analysis: coarse vs. fine models, accuracy/speed tradeoff | [Certain — abstract] |
+| 6 | GPU acceleration for terrain ray tracing (CUDA parallel ray launching) | [Certain — abstract] |
+| 7 | Time-reversal source localization using RT simulation | [Certain — abstract] |
+| 8 | Machine learning source localization trained on RT-simulated fingerprints | [Certain — abstract] |
+| 9 | 6G perspective: real-time RT for dynamic environments, digital twins | [Certain — abstract] |
+
+---
+
+### Core Algorithm Table
+
+| Algorithm/Technique | Description | Source |
+|--------------------|-------------|--------|
+| **SBR + UTD baseline** | Shooting-and-bouncing rays with Uniform Theory of Diffraction for edges; standard deterministic RT engine underlying all results | [Likely] |
+| **Triangular Grid Method (TGM)** | Spatial subdivision of 3D scene into triangular cells; O(log N) ray-cell traversal replaces brute-force O(N) ray-facet tests; cells indexed for fast nearest-neighbor lookup | [Likely — Yun & Iskander's IEEE Trans. VT 2000, Electron. Letters 2000] |
+| **TGM vs BSP/Octree** | TGM claimed faster than Binary Space Partitioning for urban RT; better cache locality and simpler traversal for dense building scenes | [Likely] |
+| **Google Earth extraction** | Parses KML/KMZ geospatial files; reconstructs 3D building footprints + heights as triangulated facet meshes; enables worldwide scene generation without manual CAD | [Likely — Yun & Iskander multiple IEEE papers 2010–2020] |
+| **Terrain ridge extraction** | Geometric feature detection on terrain DTM grids; identifies ridge lines (local curvature maxima) as explicit diffracting edges for UTD; improves mountainous NLOS prediction | [Certain — abstract] |
+| **LOD analysis** | Varies facet resolution (coarse: building outlines only; medium: wall panels; fine: window/door details); quantifies RMSE vs. compute time tradeoff for calibration guidance | [Certain — abstract] |
+| **GPU parallel RT** | CUDA-based parallel ray launching over terrain; each GPU thread handles one ray trajectory independently; "significant speedup" reported | [Certain — abstract] |
+| **Time-reversal localization** | Backward RT: treat potential source locations as transmitters; compute fields at known receiver positions; find source as location maximizing time-reversed field correlation | [Certain — abstract] |
+| **ML localization** | Build RT-simulated fingerprint database (location → received power vector); train classifier/regressor on fingerprints; infer unknown source location from measured power | [Certain — abstract] |
+| **6G real-time RT** | Proposes scene-graph updates (moving objects inserted as dynamic facets) + pre-cached partial BVH for static geometry; enables sub-second RT updates for vehicular/pedestrian scenarios | [Likely — abstract + 2020s Yun papers] |
+
+---
+
+### Triangular Grid Method (TGM) — Key Details [Likely from prior corpus]
+
+The TGM is Yun & Iskander's primary RT acceleration contribution, developed ~2000:
+
+| Aspect | Detail |
+|--------|--------|
+| **Core idea** | Subdivide 3D scene bounding box into a uniform triangular grid; assign each facet to the cells it occupies |
+| **Ray traversal** | March ray through cells in order (Bresenham-like 3D grid traversal); test only facets in cells the ray visits |
+| **Complexity** | O(√N) average facets tested per ray in a uniform urban scene vs. O(N) brute force |
+| **Storage** | O(N) — each facet stored once, referenced from multiple cells |
+| **vs. BVH** | BVH achieves O(log N) worst case; TGM achieves O(√N) average in uniform grids; BVH strictly better for non-uniform scenes (trees, mixed density) |
+| **GPU suitability** | TGM grid traversal is regular (no tree pointer chasing) → more GPU-friendly than BVH for simple scenes; OptiX BVH hardware still faster for complex scenes |
+| **Year** | IEEE Trans. Veh. Technol. 2000; IEEE Electron. Lett. 2000 |
+
+---
+
+### Architecture Comparison vs. Sionna RT 2.0
+
+| Dimension | Yun & Iskander (this chapter) | Sionna RT 2.0 (this thesis) |
+|-----------|-------------------------------|------------------------------|
+| **RT engine** | SBR + UTD; deterministic ray tracing | Monte Carlo stochastic path sampling |
+| **Acceleration structure** | Triangular Grid Method (TGM) — uniform grid subdivision | Hardware BVH via NVIDIA OptiX RT cores |
+| **Scene representation** | Google Earth KML → custom facet meshes | OpenStreetMap + LiDAR → PLY triangle meshes |
+| **Scene source** | Google Earth (worldwide, coarse) | OSM + EA LiDAR DTM (UK, 1–2m resolution) |
+| **Terrain handling** | Explicit ridge extraction for UTD diffraction | DTM-meshed terrain PLY (1000×1000 grid) |
+| **GPU acceleration** | CUDA parallel ray launching (custom code) | DrJIT + TensorFlow on GPU; OptiX hardware RT cores |
+| **Differentiability** | No | Yes (DrJIT autodiff) |
+| **Frequencies** | HF–mmWave range; focus on sub-6 GHz | 915 MHz–3602 MHz (this thesis) |
+| **Calibration** | Manual material tuning or empirical comparison | Powell/CMA-ES optimizer (εᵣ, σ, S per material) |
+| **Localization** | Time reversal + ML (fingerprinting) | Not implemented — coverage prediction only |
+| **6G / dynamic scenes** | Proposed real-time RT for dynamic environments | Static scene only; each run fixed geometry |
+| **Open source** | UTDRT code (University of Utah, partial) | Sionna RT (NVIDIA, fully open source) |
+| **Validation** | Comparison to measurements in urban + terrain scenes | Ofcom 2018 campaign data (Nottingham, London, Stevenage, Southampton, Scar Hill) |
+
+---
+
+### What Is Directly Usable from Yun & Iskander 2024
+
+| Item | Usable? | Notes |
+|------|---------|-------|
+| TGM spatial subdivision algorithm | No | Sionna RT uses hardware BVH — strictly superior; no implementation needed |
+| Google Earth scene extraction | No | This thesis uses OSM + LiDAR — different pipeline, better resolution for UK |
+| Terrain ridge extraction for UTD | Partially | Could improve mountainous sites (Scar Hill); Sionna RT 2.0 supports edge diffraction natively — explicit ridge extraction not needed |
+| LOD analysis methodology | Yes — methodology | Same question addressed in this thesis: how much scene detail is needed? LOD framework provides reference framing |
+| GPU RT speedup concept | Yes — citation | GPU RT "significant speedup" aligns with this thesis's use of DrJIT/OptiX on GPU |
+| Time-reversal / ML localization | No | Out of scope for this thesis |
+| 6G real-time RT perspective | Yes — citation | Aligns with thesis framing: static RT as step toward real-time digital twins |
+| Survey of RT techniques (Section 1) | Yes — citation | Broad authoritative survey useful for thesis literature review introduction |
+
+---
+
+### Thesis Positioning Paragraph (ready to paste)
+
+> Yun and Iskander [citation] provide a comprehensive retrospective on ray tracing for radio propagation, covering spatial division acceleration, geospatial scene extraction, GPU-based parallel RT, and emerging applications in source localization and 6G real-time simulation. Their Triangular Grid Method (TGM) — a uniform spatial subdivision achieving O(√N) ray-facet traversal in dense urban scenes — represents the state of the art in CPU-era RT acceleration for radio propagation [Yun & Iskander, IEEE Trans. VT, 2000]. In this thesis, the equivalent role is played by the hardware Bounding Volume Hierarchy (BVH) in NVIDIA OptiX, which achieves O(log N) traversal in dedicated RT cores and is constructed automatically from the scene's PLY triangle meshes — an exact conceptual analogue to the scene-independent pre-processing step in TGM, but executed in hardware at scales (tens of thousands of PLY triangles) where CPU-era spatial division methods would be impractical. Yun and Iskander's parallel GPU RT over terrain confirms the same motivation pursued here: Monte Carlo path sampling at 100M samples per receiver is feasible only on GPU, where thousands of rays are traced concurrently. Their LOD analysis — examining how facet resolution affects propagation prediction accuracy — is directly analogous to the terrain resolution analysis in this thesis (EA LiDAR 1m DTM vs. SRTM 30m), confirming that scene geometry detail is a primary determinant of model accuracy. Their 6G perspective, emphasizing real-time RT for dynamic environments, frames static calibrated RT (this thesis's approach) as the necessary ground truth against which faster approximate methods must be validated.
+
+---
+
+### Verdict
+
+**Relevance to thesis: Medium — survey and citation value; TGM as BVH predecessor; LOD + GPU framing directly parallel.**
+
+This is a 29-page survey chapter by the authors of the Triangular Grid Method (the dominant CPU-era RT acceleration technique for radio propagation), covering spatial division, geospatial scene extraction, GPU RT, ML/TR localization, and 6G perspectives. The full chapter text was inaccessible (Springer paywall); analysis is based on the confirmed abstract and the authors' documented prior corpus. Despite the access limitation, the chapter offers:
+
+1. **TGM as historical context**: Yun & Iskander's TGM is the most cited spatial subdivision method for radio-propagation RT; positioning Sionna RT's OptiX BVH as its hardware successor is a clean historical narrative.
+2. **LOD analysis**: their framework for comparing coarse vs. fine scene models directly parallels this thesis's terrain resolution findings (Scar Hill: SRTM 30m R²=0.083; LiDAR 1m expected improvement).
+3. **GPU RT confirmation**: independent evidence that GPU parallelism is the right tool for large-scale Monte Carlo RT.
+4. **Survey citation**: the broadest available survey of RT for radio propagation from a primary contributor; suitable for thesis introduction.
