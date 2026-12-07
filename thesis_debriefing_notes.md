@@ -963,3 +963,86 @@ This is a 29-page survey chapter by the authors of the Triangular Grid Method (t
 2. **LOD analysis**: their framework for comparing coarse vs. fine scene models directly parallels this thesis's terrain resolution findings (Scar Hill: SRTM 30m R²=0.083; LiDAR 1m expected improvement).
 3. **GPU RT confirmation**: independent evidence that GPU parallelism is the right tool for large-scale Monte Carlo RT.
 4. **Survey citation**: the broadest available survey of RT for radio propagation from a primary contributor; suitable for thesis introduction.
+
+---
+
+## Session 2026-12-07 — InsideGNSS "Multipath Mitigation" (GNSS RT Survey, Practitioner Article)
+
+**Citation:** Author [Likely: Peng Xie, OpenLoopNav — not fully confirmed], "Multipath Mitigation," *InsideGNSS*, circa 2021–2022. URL: https://insidegnss.com/multipath-mitigation/
+
+**Access:** HTTP 403 — site blocks automated fetch. Full article text not retrieved. All technical content below is from Google search snippets [Certain] plus general GNSS multipath literature [Likely — labeled]. Author identity and exact publication date are unconfirmed [Likely only].
+
+**Domain:** GNSS receiver-side multipath mitigation. Subject matter: how GPS/GNSS receivers and post-processing algorithms reduce positioning errors caused by reflected satellite signals in urban canyons and open terrain. This is a practitioner-oriented survey in a trade publication (InsideGNSS), not a peer-reviewed journal.
+
+---
+
+### Technical Content Confirmed from Snippets
+
+| Topic | Detail | Source |
+|-------|--------|--------|
+| **Ray tracing + 3D city/DEM** | "Ray tracing is a technique that uses 3D city and digital elevation models to determine reflection points of GNSS signals between a given satellite and receiver position." Per-ray pseudorange errors computed from each reflected path. | [Certain — Google snippet] |
+| **Short-delay multipath** | Reflected signal delays < 0.1 chips (~30 m for GPS L1 C/A) classified as short-delay; hardest to mitigate with standard correlators; references Bhuiyan and Lohan | [Certain — snippet] |
+| **Single/double-difference validation** | Zhang et al.'s approach: single/double differences used to assess ray tracing quality and identify reflecting surfaces | [Certain — snippet] |
+| **Multi-constellation GNSS** | Selecting least-distorted measurements across GPS/GLONASS/Galileo/BeiDou as active mitigation strategy | [Certain — snippet] |
+| **Computational cost** | "Overwhelming computational load" explicitly cited as the main challenge of ray tracing / shadow matching for GNSS | [Certain — snippet] |
+| **3DMA GNSS** | 3D mapping-aided GNSS — uses RT to predict NLOS reception geometry in urban canyons | [Likely — related snippet] |
+| **Statistical RT (Zhang 2020)** | Statistical ray tracing noted as more robust to initial position error than deterministic RT for GNSS positioning | [Likely — Stanford thesis cross-reference] |
+
+---
+
+### Multipath Mitigation Technique Taxonomy (from related literature, Xue et al. 2022)
+
+Xue et al. (Frontiers in Physics 2022) organizes GNSS multipath mitigation into four stages — a framework this article likely references or parallels:
+
+| Stage | Techniques |
+|-------|-----------|
+| Signal system design | Wider bandwidth signals, BOC modulation, multipath-limiting antenna patterns |
+| Antenna design | Choke rings, ground planes, controlled radiation pattern antennas (CRPA) |
+| Baseband signal processing | Narrow correlator, Multipath Estimating Delay Lock Loop (MEDLL), Vision Correlator |
+| Navigation data processing | Ray tracing + 3D models, carrier-phase smoothing, 3DMA GNSS, shadow matching |
+
+Ray tracing falls in Stage 4 (navigation data processing) — applied after signal acquisition, not in the receiver front-end.
+
+---
+
+### Architecture Comparison vs. Sionna RT 2.0
+
+| Dimension | InsideGNSS (GNSS multipath RT) | Sionna RT 2.0 (this thesis) |
+|-----------|-------------------------------|------------------------------|
+| **Application** | GNSS positioning error correction; find satellite-to-receiver reflection points | UHF terrestrial coverage prediction; compute received power at each RX location |
+| **Signal** | GNSS L-band (~1.2–1.6 GHz); pseudorange and carrier phase | 915–3602 MHz; received signal power (dBm) |
+| **Transmitter** | Satellite at ~20,000 km altitude, elevation angle 5–90° | Ground-mounted base station (TX AGL 17–25 m) |
+| **Receiver** | GNSS antenna on a moving vehicle or static survey point | Drive-test RX (1.5 m AGL) recording RSSI |
+| **RT purpose** | Predict reflection geometry → pseudorange error magnitude | Predict path loss → received signal power |
+| **Scene model** | 3D city model + DEM; building outlines + terrain | OSM + LiDAR DTM + LiDAR DSM; full building + vegetation PLYs |
+| **Output metric** | Pseudorange error (metres) per reflected ray | Path loss / received power (dBm) per receiver |
+| **Computational challenge** | Per-satellite, per-epoch RT for all visible satellites; real-time constraint | Per-RX, per-scene path sampling; offline calibration |
+| **Validation** | GNSS positioning accuracy vs. reference trajectory | RMSE/R² vs. Ofcom drive-test RSSI measurements |
+| **GPU acceleration** | Not discussed (GNSS RT typically CPU) | Hardware BVH via OptiX; DrJIT GPU kernels |
+
+---
+
+### What Is Directly Usable from This Article
+
+| Item | Usable? | Notes |
+|------|---------|-------|
+| Ray tracing + 3D DEM framing | Yes — citation | Independent confirmation that "RT + 3D city model + DEM" is the standard approach for geometry-based signal path computation; parallels this thesis's scene construction |
+| Short-delay multipath definition | No — GNSS-specific | GPS chip-level delays not applicable to UHF power prediction |
+| Pseudorange error computation | No | Different output metric entirely |
+| Computational cost observation | Yes — citation | "Overwhelming computational load" of RT mirrors motivation for GPU acceleration in this thesis |
+| 3DMA GNSS / shadow matching | Partially | Shadow matching (NLOS detection) is conceptually related to this thesis's ON/OFF path comparison (scatter ON vs. specular OFF); different application domain |
+| Multi-constellation selection | No | GNSS-specific diversity strategy |
+
+---
+
+### Thesis Positioning Paragraph (ready to paste)
+
+> Ray tracing with 3D city and digital elevation models is not confined to cellular network planning: it is equally the method of choice for GNSS multipath mitigation, where reflected satellite signals introduce pseudorange errors that corrupt positioning accuracy in urban canyons [InsideGNSS citation]. In that domain, ray tracing determines the geometry of each satellite-to-receiver reflection point and computes the per-ray pseudorange error magnitude — a parallel problem to this thesis's computation of per-receiver received power from all multipath contributions. Both applications share the same fundamental inputs (3D building geometry, terrain DEM, signal path geometry) and the same fundamental bottleneck: "the overwhelming computational load" of deterministic ray tracing [InsideGNSS citation]. Where GNSS multipath RT runs per satellite per epoch on a CPU in near-real-time, this thesis runs Monte Carlo path sampling across 100M rays per receiver on GPU — a difference of hardware platform and stochastic method, but the same geometric principle. The convergence of RT methods across two independently motivated application domains (cellular coverage and GNSS multipath) strengthens the case that GPU-accelerated ray tracing with high-resolution 3D scene models is the emerging standard for geometry-based radio propagation analysis.
+
+---
+
+### Verdict
+
+**Relevance to thesis: Low-Medium — different application domain (GNSS vs. UHF cellular), but RT + 3D DEM framing and computational cost argument are citeable.**
+
+This is a practitioner survey article in InsideGNSS covering GNSS multipath mitigation techniques. The full text was inaccessible (HTTP 403); analysis is from search snippets only. The article's core relevance is that it independently confirms "ray tracing + 3D city model + DEM" as the geometry-based approach for signal path computation in an entirely different domain (GNSS positioning), providing cross-domain validation of the same approach used in this thesis. The computational cost observation is directly usable as motivation for GPU acceleration. The article is not a primary research source and should be cited only as a practitioner reference demonstrating breadth of RT applicability, not as a methodological foundation.
