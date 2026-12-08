@@ -1046,3 +1046,87 @@ Ray tracing falls in Stage 4 (navigation data processing) — applied after sign
 **Relevance to thesis: Low-Medium — different application domain (GNSS vs. UHF cellular), but RT + 3D DEM framing and computational cost argument are citeable.**
 
 This is a practitioner survey article in InsideGNSS covering GNSS multipath mitigation techniques. The full text was inaccessible (HTTP 403); analysis is from search snippets only. The article's core relevance is that it independently confirms "ray tracing + 3D city model + DEM" as the geometry-based approach for signal path computation in an entirely different domain (GNSS positioning), providing cross-domain validation of the same approach used in this thesis. The computational cost observation is directly usable as motivation for GPU acceleration. The article is not a primary research source and should be cited only as a practitioner reference demonstrating breadth of RT applicability, not as a methodological foundation.
+
+---
+
+## Sköld 2021 — Augmented Visualisation of Radio Path Propagation (Umeå University Master's Thesis)
+
+### Citation
+
+> Sköld, J. (2021). *Augmented Visualisation of Radio Path Propagation*. Master's thesis in Computing Science, Umeå University. Supervisors: M. Olsson & M. Zourob (Ericsson Research, external), C. Forssén (Umeå University, internal). October 2021. [Online]. Available: https://urn.kb.se/resolve?urn=urn:nbn:se:umu:diva-189061
+
+[Certain] Single-author master's thesis, 22 pp., institutional repository URN confirmed.
+
+---
+
+### Domain Context
+
+Different domain from this thesis: Sköld builds a **visualisation application** for radio propagation simulation data, not a simulation pipeline itself. The ray-tracing simulations are performed externally by the MATLAB Radio Simulator (MRS, Ericsson Research internal tool); URV is the downstream consumer and renderer. No new propagation physics or calibration is introduced.
+
+Commissioned by Ericsson Research as a practical tool for communicating CEM simulator outputs to engineers and researchers. The thesis is primarily a software engineering report (Unreal Engine C++ application), not a propagation study.
+
+---
+
+### Core Content Table
+
+| Component | Description | [Confidence] |
+|-----------|-------------|-------------|
+| **MATLAB Radio Simulator (MRS)** | Ericsson internal CEM ray-tracer; exports 3 data types to `.mat` files | [Certain] from §2.1 |
+| **MRS output — 3D spatial domain** | `polygons` struct: `vertices` (V×3 float matrix), `faces` (cell array), `wallMaterialIdx`, `materialTypes`; full indoor building geometry | [Certain] §2.1.1 |
+| **MRS output — ray-tracing data** | `fullPath` 6D cell matrix, indexed by (Tx, Rx, freq, pol, TxAnt, RxAnt); each element is N×3 matrix of 3D Cartesian ray path vertices including reflections | [Certain] §2.1.2 |
+| **MRS output — scalar fields** | 6D matrix, single scalar per (Tx, Rx, freq, pol, TxAnt, RxAnt) tuple; supports signal strength, path loss, excess loss, upload/download speed | [Certain] §2.1.3 |
+| **`.mat` file interface** | `type` field (`map`/`path`/`gain`), `data` cell array, `names` cell array; written by `saveUEData` MATLAB function | [Certain] §3.1, Fig 2 |
+| **URV application** | C++ Unreal Engine 4.26.2 application, Windows 10 package; loads `.mat` files via CLI (`-matfile=`) | [Certain] §4 |
+| **URV classes** | `MatLoader`, `MatObject` (base), `MatMap`, `MatPath`, `MatGain`; `GameModeEricsson`, `Map`, `WorldText`, `ResultHandler` | [Certain] §3.2, Fig 3 UML |
+| **MATLAB C libraries** | `libmat` (read/manipulate .mat files), `libmx` (read/manipulate MATLAB variables in C) | [Certain] §2.3 |
+| **Ray path visualisation** | Yellow lines = active path, red lines = inactive; displayed in 3D Unreal scene aligned with building geometry | [Certain] §5.2, Figs 5a-5b |
+| **Scalar field display** | Per-receiver text overlay showing e.g. "Excess Loss = −92.095950"; cycle Tx/Rx/freq via keyboard | [Certain] §5.3, Fig 5c |
+| **Keyboard controls** | WASD+space/ctrl camera, Tab/F map toggle/transparency, keys 1-4 for dataset/Tx/Rx/freq cycling | [Certain] §4, Table 1 |
+| **Goal NOT achieved** | Heat-map (colour-coded spatial scalar field) was planned but not implemented due to time constraints | [Certain] §6.1 |
+| **§6.3.2 RT speculation** | Author notes Unreal's graphical RT cannot change physical parameters; speculates it "might act as a very crude approximation" for mmWave radio propagation due to optical similarity; concludes "very unlikely" to replace proper simulators | [Certain] §6.3.2 |
+
+---
+
+### Architecture Comparison vs Sionna RT 2.0
+
+| Dimension | Sköld 2021 (URV) | This Thesis (Sionna RT 2.0) |
+|-----------|-----------------|----------------------------|
+| **Role** | Downstream visualisation consumer | Simulation + evaluation pipeline |
+| **Simulation engine** | MRS (Ericsson internal MATLAB CEM RT) | Sionna RT 2.0 (NVIDIA GPU, DrJIT + TensorFlow) |
+| **RT hardware** | CPU (MRS, details not disclosed) | NVIDIA GPU via OptiX hardware BVH |
+| **Geometry source** | Indoor building from CEM model | OSM + EA LiDAR → PLY meshes |
+| **Coordinate system** | 3D Cartesian (scene-local, indoor) | EPSG:27700 BNG → scene-local |
+| **Frequency range** | Indoor (exact frequencies not stated) | 915–3602 MHz outdoor urban |
+| **Path data format** | `fullPath` 6D cell: N×3 Cartesian vertex arrays | Sionna `Paths` object: `paths.vertices`, `paths.types`, `paths.delays` |
+| **Material model** | `wallMaterialIdx` + `materialTypes` per polygon | ITU-R P.2040-2 εᵣ/σ/S per PLY mesh |
+| **Output** | 3D interactive visualisation (Unreal Engine) | Per-receiver power, R², RMSE tables in notebook |
+| **Calibration** | None (MRS parameters not adjusted in thesis) | CMA-ES joint optimisation of εᵣ/σ/S + scalar |
+| **Rendering pipeline** | Unreal Engine 4.26.2, Windows 10, C++ | Jupyter notebook, Python, matplotlib |
+| **Deployment** | Packaged Windows executable (.exe) | Research notebook, local GPU workstation |
+
+---
+
+### What Is Directly Usable
+
+| Item | Usability | Action |
+|------|-----------|--------|
+| **§6.3.2 RT speculation quote** | Yes — citation for thesis introduction | Quote or paraphrase: independent industry-adjacent observation that graphical RT cannot substitute for physically parameterised RT, motivating physically calibrated approach |
+| **MRS `fullPath` structure** | Reference only | Confirms our Sionna `paths.vertices` N×3 Cartesian vertex format matches the established MRS convention for ray path representation; usable as corroboration footnote |
+| **Scalar field output pattern** | Reference only | The pattern of a 6D (Tx, Rx, freq, pol, TxAnt, RxAnt) index → scalar is equivalent to our per-receiver prediction pipeline; confirms standard output dimensionality |
+| **Heat-map as future work** | Inspiration only | Authors identify spatial colour-coded coverage maps as a natural follow-on to per-point scalar outputs; this thesis already produces equivalent (scatter plots / RMSE tables) but not interactive 3D maps |
+| **Unreal Engine as visualisation layer** | Possible future work | An URV-style application reading Sionna path outputs could visualise our ray paths in 3D; not needed for thesis but notes the gap in our toolchain |
+| **`libmat`/`libmx` interface** | Not applicable | MATLAB-specific; Sionna is Python-native |
+
+---
+
+### Thesis Positioning Paragraph (ready to paste)
+
+> The recognition that physically accurate radio propagation simulation and graphical ray tracing are distinct problems with different parameterisation requirements appears not only in the academic literature but also in applied engineering contexts. Sköld [citation] built a real-time 3D visualisation tool for Ericsson Research that consumed the output of an in-house CEM ray tracer (MRS); in discussing potential extensions, the author explicitly noted that Unreal Engine's built-in graphical ray-tracing pipeline "cannot change its [physical] parameters" and would at best offer "a very crude approximation" for high-frequency radio propagation [§6.3.2]. This distinction — between the geometric optics solver of a game engine and a physically parameterised electromagnetic simulator — motivates the approach taken in this thesis: Sionna RT 2.0 is chosen precisely because it exposes the full set of physical parameters (complex permittivity εᵣ, conductivity σ, scattering coefficient S) for joint calibration against measured received power, something a graphical engine cannot do. The convergence of this observation from an independent visualisation engineering project reinforces the thesis claim that physically calibrated RT with geometry-matched scene models represents the current state of the art for urban coverage prediction.
+
+---
+
+### Verdict
+
+**Relevance to thesis: Low — visualisation engineering project, not a propagation study; one citable observation (§6.3.2) supports the thesis introduction.**
+
+This master's thesis builds a downstream visualisation application for an existing proprietary CEM simulator. It introduces no new propagation physics, calibration methodology, or scene construction pipeline. Its direct academic contribution is an Unreal Engine C++ application that renders ray paths and scalar fields from MATLAB `.mat` files. The single thesis-relevant finding is §6.3.2's independent corroboration that graphical RT cannot substitute for physically parameterised radio simulation — a citable engineering observation supporting the motivation for physically calibrated Sionna RT. The thesis should be cited at most once, in the introduction, as an example of the demand for 3D ray visualisation tools in industry and as an independent voice distinguishing graphical from physical RT.
