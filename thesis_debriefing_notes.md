@@ -1287,3 +1287,97 @@ Both A(s) and R̂(s) vary slowly within [s_l, s_u] → interpolate from M+1 exac
 
 ### Status: **not yet implemented — flag for thesis Chapter on future work or computational methods appendix**
 
+
+---
+
+## SionnaRTStudio (Tarafder 2026) — Browser-Based Wireless Digital Twin
+
+### Reference
+
+> Tarafder, P. (2026). *SionnaRTStudio: A Browser-Based Wireless Digital Twin* (v1.0.0). Zenodo. https://doi.org/10.5281/zenodo.22064926
+> GitHub: https://github.com/puloktarafder/SionnaRTStudio (Apache-2.0, 19 stars, last commit 2026-11-24)
+
+[Certain] Personal/research project by Pulok Tarafder. No peer-reviewed paper. Zenodo software archive only.
+
+---
+
+### What it is
+
+Browser-based wireless digital twin: React + Three.js frontend (port 3000) proxies `/api` to FastAPI + Sionna RT backend (port 8000). User picks a real location → OSM buildings fetched → Sionna RT GPU ray tracing runs on backend → 3D multipath, coverage maps, and receiver trajectories rendered in browser.
+
+---
+
+### Tech Stack
+
+| Component | Version | Notes |
+|-----------|---------|-------|
+| `sionna-rt` | **2.0.1** | Same as this thesis |
+| `mitsuba` | 3.8.0 | |
+| `drjit` | 1.3.1 | |
+| `trimesh` | 4.4.12 | mesh handling |
+| `mapbox_earcut` | 2.0.0 | **REQUIRED for building extrusion** — without it, buildings fail to mesh and rays pass through them |
+| `shapely` | unpinned | |
+| `numpy` | 2.2.6 (Py ≤3.13) / ≥2.3.2 (Py 3.14+) | |
+| Backend | FastAPI ≥0.110, uvicorn, pydantic ≥2.6 | |
+| Frontend | React 19, Three.js r184, TypeScript 5.8, Vite 6 | |
+| `sionna` PHY (optional) | 2.0.1 | Torch-based, ~4 GB, CPU-pinned; enables 5G NR PUSCH BER/BLER via `/api/phyber` |
+
+---
+
+### Features
+
+| Feature | Relevant to thesis? |
+|---------|-------------------|
+| OSM scene build → PLY meshes → `scene.xml` | Yes — parallel implementation of our scene builder; different code path |
+| **Standalone Sionna RT scene export** | **Yes — directly useful**: bundles `scene.xml` + `meshes/*.ply` + `load_scene.py` + `manifest.json`; portable, reproducible; compatible with our pipeline |
+| `RadioMapSolver` coverage maps | Yes — same Sionna 2.0 API |
+| CIR/CFR NPZ export (`a`, `tau`, `h_freq`, `frequencies`) | Yes — same `paths.a` / `paths.delays` arrays as our CELL 8e |
+| Diffuse scatter / diffraction toggles | Yes — same Sionna solver parameters, exposed as UI |
+| Link analysis: RX power, delay spread, LOS/NLOS flag | Yes — equivalent to our per-receiver prediction |
+| Beamforming (array size, pattern, steering) | Out of scope |
+| A3 handover analysis | Out of scope |
+| PHY BER/BLER sweeps | Out of scope |
+
+---
+
+### What it is NOT
+
+- **Not a calibration tool** — no measurement-driven εᵣ/σ/S optimisation
+- **Not validated against real measurements** — no Ofcom or similar dataset comparison
+- Not peer-reviewed — personal/demo project; cite only as an ecosystem reference
+
+---
+
+### Directly Usable
+
+| Item | Action |
+|------|--------|
+| **Standalone scene export format** | Adopt `manifest.json` + `load_scene.py` bundle convention for sharing our scenes reproducibly |
+| **`mapbox_earcut` dependency flag** | Check whether our `sionna019_scene_builder.ipynb` uses this for building extrusion; if not, it may explain any mesh-penetration artefacts |
+| **Scene builder comparison** | **TODO: check their OSM → PLY building extrusion code vs ours** (see note below) |
+| **ITU material assignment** | Compare their material-type mapping from OSM tags against our `sionna019_scene_builder.ipynb` CELL 3b overrides |
+
+---
+
+### TODO — Compare Scene Builder Code
+
+**Flag for follow-up:** Fetch and read their OSM → building PLY extrusion code, specifically:
+
+- `src/` or `backend/` files handling OSM polygon → 3D mesh generation
+- How they assign ITU materials from OSM building tags (brick / concrete / glass / wood / metal)
+- Whether they use `mapbox_earcut` for triangulation and how that compares to our approach
+- How they handle building heights (nDSM vs OSM height tag vs default)
+- Any terrain handling (DEM download, DTM subtraction)
+
+**Why:** Our scene builder (`sionna019_scene_builder.ipynb`) is frozen for 915 MHz Nottingham but the building extrusion and material-assignment logic informs all subsequent notebooks. Identifying any differences could explain mesh-related propagation artefacts or suggest improvements for future scene builders.
+
+**How to check:**
+```bash
+# Fetch their backend scene-building module directly:
+# https://raw.githubusercontent.com/puloktarafder/SionnaRTStudio/main/backend/
+# Look for files named: scene.py, osm.py, geometry.py, buildings.py, or similar
+# Also check: src/ for the OSM parser (npm run check:osm-parser suggests frontend OSM parsing too)
+```
+
+**Status: NOT YET DONE — add to reading list**
+
