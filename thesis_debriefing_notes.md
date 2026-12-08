@@ -1381,3 +1381,145 @@ Browser-based wireless digital twin: React + Three.js frontend (port 3000) proxi
 
 **Status: NOT YET DONE — add to reading list**
 
+
+---
+
+## SionnaRTStudio Scene Builder — Code Comparison vs Our Pipeline
+
+**Source files read (2026-12-08):**
+- `backend/scene_build.py` (~14,400 chars) — building extrusion, material mapping, scene XML, caching
+- `backend/scene_export.py` (~19,900 chars) — standalone ZIP export, `load_scene.py` generation, manifest
+- `backend/models.py` (~24,000 chars) — Pydantic models for all API requests
+
+[Certain] All three files read from `https://raw.githubusercontent.com/puloktarafder/SionnaRTStudio/main/backend/`
+
+---
+
+### 1. Building Triangulation / Extrusion
+
+| Aspect | SionnaRTStudio | Our `sionna019_scene_builder.ipynb` |
+|--------|---------------|-------------------------------------|
+| Core call | `trimesh.creation.extrude_polygon(poly, height)` | Custom PLY writer (OSM polygon → extruded mesh) |
+| Polygon validation | `shapely.geometry.Polygon` + `make_valid()` | Shapely used for buffering + area filter |
+| `mapbox_earcut` role | **trimesh dependency** — not called directly; trimesh uses it internally for cap triangulation | Not a direct dependency |
+| Minimum area filter | 0.5 m² | — |
+| Height floor | `max(float(footprint.height), 1.0)` → 1.0 m minimum | CITY_MAX_HEIGHT_M cap; nDSM height per polygon |
+| Failure handling | Exception caught → warning to stderr; building skipped (rays pass through it) | — |
+
+**[Certain] Key finding:** `mapbox_earcut` is a **trimesh transitive dependency**, not a direct call. If `mapbox_earcut` is missing, `trimesh.creation.extrude_polygon()` silently fails or falls back to a slower triangulator — the comment in the source says "most common failure is a missing trimesh triangulation engine, see requirements: mapbox_earcut." This confirms the dependency flag in our earlier note.
+
+---
+
+### 2. Building Heights
+
+| Aspect | SionnaRTStudio | Our pipeline |
+|--------|---------------|-------------|
+| Height source | `footprint.height` from frontend model (set by user or OSM height tag lookup in frontend JS) | nDSM peak heights from EA LiDAR / VOM per polygon; OSM `building:levels` × 3m fallback |
+| OSM tag parsing (`building:height`, `building:levels`) | NOT in `scene_build.py` — resolved upstream in frontend | Done in CELL 4 of scene builder |
+| DEM subtraction | None — heights are AGL directly | DTM subtracted to get nDSM; full terrain mesh |
+| Height cap | 1.0 m minimum | CITY_MAX_HEIGHT_M=40.0 m cap; None-aware |
+| Default when no height | Unknown (depends on frontend/models.py default) | nDSM p95 used as scene cap |
+
+**[Certain] Critical difference:** Their heights come from the frontend at request time (user adjustable per building). Ours are baked into the PLY files at scene-build time from LiDAR nDSM — more accurate for UK urban scenes but requires EA LiDAR data.
+
+---
+
+### 3. Material Assignment (OSM Tags → ITU Names)
+
+Their `_resolve_material(raw)` pipeline:
+1. Empty/None → `"itu_concrete"` (global fallback)
+2. If `raw` is already an ITU key (from `MATERIAL_MAP`) → pass through
+3. `OSM_MATERIAL_ALIASES.get(raw.strip().lower(), "itu_concrete")`
+
+**`OSM_MATERIAL_ALIASES` (10 keys):**
+| OSM tag | → ITU material |
+|---------|---------------|
+| `concrete`, `cement`, `stone` | `itu_concrete` |
+| `brick`, `brickwork` | `itu_brick` |
+| `glass` | `itu_glass` |
+| `metal`, `steel` | `itu_metal` |
+| `wood`, `timber` | `itu_wood` |
+| (anything else) | `itu_concrete` (default) |
+
+**`MATERIAL_MAP` (8 keys):** maps `itu_*` frontend IDs to Sionna ITU radio-material type strings.
+
+**Ground material:** `GROUND_MATERIAL = "itu_concrete"` — a single flat ground plane at z=0.
+
+**Our CELL 3b by comparison:**
+- 184 override polygons; 100% `itu_brick` for Nottingham (post-war housing stock)
+- Separate PLY files per material: `bld_itu_brick.ply`, `bld_itu_concrete.ply`, `bld_itu_glass.ply`, `bld_itu_metal.ply`, `bld_itu_wood.ply`
+- No OSM tag aliasing — building type determined by OSM `building=*` tag and manual overrides
+- Multiple ground materials: `itu_wet_ground` (vegetation zones), `itu_medium_dry_ground` (roads/open), `itu_asphalt` (roads)
+
+**[Certain] Key finding:** Their material resolution is simpler (10 OSM aliases → 5 ITU types, default concrete). Ours has site-specific overrides (Nottingham = 100% brick) and uses a richer ground material model. For a generic browser tool, their approach is reasonable; for calibrated simulation it would miss the dominant material.
+
+---
+
+### 4. PLY Output Format
+
+| Aspect | SionnaRTStudio | Our pipeline |
+|--------|---------------|-------------|
+| Writer | `trimesh.export(path, file_type="ply")` | Custom numpy binary PLY writer |
+| Format | Binary (trimesh default); vertex normals written (comment: "Our PLY exporter writes vertex normals") | Binary PLY; face normals in XML via `face_normals="true"` |
+| Per-building file | `meshes/b{i}.ply` (one per building) | Single PLY per material type (`bld_itu_brick.ply` merges all brick buildings) |
+| Ground | `meshes/ground.ply` — flat z=0 rectangle, 4 verts, 2 triangles | `terrain.ply` — 1000×1000 DTM grid, terrain_z from EA LiDAR |
+
+---
+
+### 5. Terrain / Ground Plane
+
+| Aspect | SionnaRTStudio | Our pipeline |
+|--------|---------------|-------------|
+| DEM data | **None** — flat z=0 ground | EA LiDAR DTM 1m (or SRTM 30m fallback); proper 3D terrain |
+| Ground geometry | 2-triangle flat rectangle padded 300m beyond scene bbox | 1000×1000 triangulated mesh from DTM interpolation |
+| Ground material | `itu_concrete` (single type) | `itu_wet_ground` + `itu_medium_dry_ground` (two-material terrain from vegetation mask) |
+| Vegetation | Not modelled (buildings only) | OSM + VOM + nDSM extra disc PLYs; `terrain_veg.ply` |
+| Roads, water, bridges | Not modelled | Separate PLY files (`road_itu_asphalt.ply`, `water_itu_water.ply`, bridge PLYs) |
+
+**[Certain] Critical difference:** Their scene is buildings + flat ground only. No terrain, no vegetation, no roads, no water. This makes their tool fast and browser-deployable but unsuitable for calibrated propagation simulation in suburban/rural terrain.
+
+---
+
+### 6. Scene XML Structure
+
+Both use `scene.xml` with the Mitsuba/Sionna RT format. Key similarities/differences:
+
+| Element | SionnaRTStudio | Our pipeline |
+|---------|---------------|-------------|
+| Root | `<scene>` | `<scene>` |
+| Integrator | `path` type | `path` type |
+| Emitter | constant | constant |
+| BSDF per material | `itu-radio-material` per material used + ground BSDF | `itu-radio-material` per material + vegetation BSDF |
+| Shape per mesh | one `<shape type="ply">` per building + ground | one `<shape type="ply">` per PLY file (by material type) |
+| TX/RX in XML | Yes (from solver) | No (added programmatically via Sionna API) |
+| `face_normals` | `"true"` on all shapes | `"true"` on all shapes |
+
+---
+
+### 7. Caching
+
+Their `_build()` function uses an `OrderedDict` keyed by SHA-1 of `(geometry, frequency, material_overrides)` with LRU eviction at 4 entries. The temp directory is deleted on eviction. No equivalent in our pipeline (scenes are built once and stored on disk permanently).
+
+---
+
+### Summary Comparison
+
+| Capability | SionnaRTStudio | Our pipeline |
+|-----------|---------------|-------------|
+| OSM buildings → PLY | Yes (`trimesh.extrude_polygon`) | Yes (custom writer) |
+| Accurate terrain (DEM) | **No** (flat z=0) | **Yes** (EA LiDAR 1m DTM) |
+| nDSM vegetation | **No** | **Yes** (3 sources: OSM + VOM + nDSM extra) |
+| Road/water/bridge geometry | **No** | **Yes** |
+| Multi-material ground | **No** (concrete only) | **Yes** (wet/dry ground + asphalt) |
+| Building material from OSM | 10 aliases, default concrete | Site-specific overrides (100% brick for Nottingham) |
+| mapbox_earcut role | trimesh transitive dep — not direct | Not needed directly |
+| Building heights | From frontend (user/OSM) | From LiDAR nDSM |
+| Standalone scene export | Yes (ZIP + load_scene.py + manifest.json) | Manual (PLYs + XML committed to repo) |
+| Material calibration (εᵣ/σ/S) | No (ITU defaults only) | Yes (CMA-ES optimizer in CELL CAL) |
+| TX/RX placement | In scene.xml, from API request | Programmatic via Sionna API in CELL 1 |
+
+**[Certain] Bottom line:** SionnaRTStudio is a fast demonstration tool optimised for browser use — buildings + flat ground + ITU defaults. Our pipeline produces calibrated scenes with real terrain, vegetation, roads, water, and site-specific material overrides. No code is directly reusable, but:
+- Their **standalone scene export convention** (scene.xml + meshes/*.ply + load_scene.py + manifest.json) is worth adopting as a reproducible sharing format.
+- Their `OSM_MATERIAL_ALIASES` dict is a useful reference for how to handle the long tail of OSM `building:material` tag values.
+- Confirming that `mapbox_earcut` is a trimesh triangulation engine (not a direct API call) closes the dependency question from the original note.
+
