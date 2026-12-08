@@ -1130,3 +1130,115 @@ Commissioned by Ericsson Research as a practical tool for communicating CEM simu
 **Relevance to thesis: Low — visualisation engineering project, not a propagation study; one citable observation (§6.3.2) supports the thesis introduction.**
 
 This master's thesis builds a downstream visualisation application for an existing proprietary CEM simulator. It introduces no new propagation physics, calibration methodology, or scene construction pipeline. Its direct academic contribution is an Unreal Engine C++ application that renders ray paths and scalar fields from MATLAB `.mat` files. The single thesis-relevant finding is §6.3.2's independent corroboration that graphical RT cannot substitute for physically parameterised radio simulation — a citable engineering observation supporting the motivation for physically calibrated Sionna RT. The thesis should be cited at most once, in the introduction, as an example of the demand for 3D ray visualisation tools in industry and as an independent voice distinguishing graphical from physical RT.
+
+---
+
+## Brennan et al. 2026 — Interpolation of Reflected and Diffracted Rays for Accelerated Ray Tracing Simulation
+
+### Citation
+
+> Brennan, C., Mbugua, A. W., Chen, Y., & Hussain, S. (2026). Interpolation of reflected and diffracted rays for accelerated ray tracing simulation. *International Journal of Microwave and Wireless Technologies*, **18**(Special Issue 3: EuCAP 2025), 409–418. https://doi.org/10.1017/S1759078726103778 (Open access CC BY 4.0)
+
+[Certain] Authors: C. Brennan (Dublin City University, Ireland), A. W. Mbugua & Y. Chen (Huawei Technologies Deutschland GmbH), S. Hussain (NUST Pakistan). Published online 30 September 2026; DOI confirmed.
+
+---
+
+### Domain Context
+
+Same broad domain as this thesis: deterministic ray-tracing for urban radio channel modeling. The paper addresses a different computational bottleneck: **virtual drive testing (VDT)** — computing the channel along a continuous receiver trajectory at or above the Nyquist spatial rate. The core problem is that a full image-based ray trace at every sample point is prohibitively slow; the paper proposes interpolating between sparsely computed exact ray traces.
+
+This thesis faces a related but different challenge: static receiver positions (discrete Ofcom measurement points), GPU-accelerated Monte Carlo sampling. Brennan et al. target CPU image-based RT with a moving receiver — the acceleration strategy is therefore complementary rather than directly applicable, but the theoretical framing (lit regions, factored ray fields) is shared background.
+
+---
+
+### Core Algorithm Table
+
+| Component | Description | [Confidence] |
+|-----------|-------------|-------------|
+| **Image-based RT baseline** | Exact ray trace at every receiver position s along a linear route; computationally exact but O(N_positions × ray_trace_cost) | [Certain] §1, §2 |
+| **Lit region** | The receiver lies in the lit region of a reflected/diffracted ray only within an interval [s_l, s_u] defined by geometric optics (image point visibility). Outside this interval, the contribution is exactly zero. | [Certain] §2 |
+| **Factored field representation** | Reflected field written as E(s) = A(s) · exp(−j R̂(s)), where A(s) is a slowly-varying amplitude containing reflection coefficients and spreading factor R₁/(R₁+R₂), and R̂(s) = k(R₁+R₂) is the total electrical path length (k = 2π/λ). Both A(s) and R̂(s) vary slowly enough within a lit region to interpolate. | [Certain] Eqs. 1–6 |
+| **Reflected ray geometry** | R₁ = source-to-reflection-point distance; R₂ = reflection-point-to-receiver distance; reflection point moves along the reflecting surface as receiver moves. | [Certain] §2 |
+| **Diffracted rays** | Fields are discontinuous at shadow boundaries; separate interpolation models are built on each side of the boundary. The slowly-varying terms of the UTD diffraction coefficient are factored and interpolated analogously to reflected rays. | [Likely] §2 (from web summary) |
+| **Polynomial interpolation** | Degree-M polynomial fitted to M+1 exact ray traces. Simple but Runge's phenomenon can cause oscillation between sample points as M increases. | [Certain] §3 |
+| **Cubic spline interpolation** | Piecewise cubic with C² continuity at knots; endpoint conditions derived from two extra exact ray traces (M+2 total required). Error bound O(h⁴): E ≤ C₀ ‖f⁽⁴⁾‖∞ h⁴ with C₀ = 5/384. | [Certain] §3 |
+| **Sub-domain splitting** | Long lit regions divided into sub-domains, each interpolated independently; reduces polynomial degree needed for accuracy. | [Likely] §5–6 |
+| **Doppler computation** | f_D = (v/λ) cos θ at each interpolated position; avoids running exact RT for Doppler estimation. | [Likely] §5 |
+
+---
+
+### Performance / Benchmark Table
+
+**Test environment:** Street canyon, 8 buildings, 300 MHz, 1200 receiver positions over ~140 m, receiver at 50 km/h. Up to 2 reflections or diffractions. Hardware: Apple M4 (CPU-based image RT).
+
+| Method | Exact ray traces | Run time | Speedup vs exact |
+|--------|-----------------|----------|-----------------|
+| Exact (reference) | 62,183 | 590 s | 1× |
+| Polynomial (M = 6) | 3,858 | 3.5 s | ~169× (~99.5% reduction) |
+| Spline (5 sub-domains) | 5,144 | 4.8 s | ~123× (~99.2% reduction) |
+
+[Certain] Table values and speedup ratios from web-fetched page content.
+
+**Channel metric errors (polynomial, street canyon):**
+
+| M | Max power error (dBm) | Mean power error (dBm) | NMSE | Mean delay error (ns) |
+|---|----------------------|----------------------|------|-----------------------|
+| 6 | 4.703 | 0.077 | 0.0005 | 0.107 |
+| 8 | 1.284 | 0.046 | 0.0001 | 0.067 |
+| 10 | 0.696 | 0.028 | 0.000059 | 0.054 |
+
+[Certain] Table 3 values from web-fetched content.
+
+**Single-face reflection accuracy:**
+- Spline (M = 8): max error 5.3 × 10⁻⁵, mean 7.5 × 10⁻⁶
+- Polynomial (M = 2): max error 6.93 × 10⁻¹
+
+[Certain] Table 1 values from web-fetched content.
+
+---
+
+### Architecture Comparison vs Sionna RT 2.0
+
+| Dimension | Brennan et al. 2026 | This Thesis (Sionna RT 2.0) |
+|-----------|--------------------|-----------------------------|
+| **RT paradigm** | Image-based (deterministic, exact) | Monte Carlo stochastic path sampling |
+| **Hardware** | CPU (Apple M4 benchmark) | NVIDIA GPU, OptiX hardware BVH |
+| **Receiver configuration** | Moving receiver, continuous linear trajectory | Static discrete Ofcom measurement points |
+| **Acceleration strategy** | Spatial interpolation between sparse exact traces | GPU parallelism, 100M stochastic rays per CELL 8e |
+| **Frequency** | 300 MHz validation; general formulation | 915–3602 MHz |
+| **Environment** | Simulated street canyon (8 buildings) | Real urban Nottingham/Southampton/London scenes from OSM + LiDAR |
+| **Path interaction order** | Up to 2 reflections or diffractions | MAX_DEPTH = 8 (up to 8 interactions) |
+| **Scattering** | Not addressed (specular only) | Diffuse scattering (S coefficient, CMA-calibrated) |
+| **Calibration** | None (geometry known exactly in simulation) | CMA-ES joint optimisation of εᵣ/σ/S against measured received power |
+| **Validation** | Synthetic (simulated reference) | Against real Ofcom drive-test measurements |
+| **Output metric** | Per-path amplitude, phase, Doppler, channel impulse response | Per-receiver incoherent/coherent power sum, R², RMSE vs measured path loss |
+| **Lit region concept** | Central to interpolation bounds | Implicit in BVH ray-geometry intersection; not separately exposed |
+
+---
+
+### What Is Directly Usable
+
+| Item | Usability | Action |
+|------|-----------|--------|
+| **~169× speedup for virtual drive testing** | Citation for context | Establishes that even CPU RT can achieve 100× acceleration via interpolation; contextualises why GPU Monte Carlo is not the only acceleration path |
+| **Lit region concept** | Background citation | The notion that reflected/diffracted contributions exist only within geometrically bounded intervals is shared background with Sionna RT's BVH-based intersection culling; cite as theoretical background if discussing computational geometry of RT |
+| **Factored field A(s)·exp(−jR̂(s))** | Theoretical background | The factored representation (slowly-varying amplitude × rapidly-varying phase) is conceptually related to Sionna's separation of path amplitude and delay; usable as a note on the structural similarity between image-based and Monte Carlo path representations |
+| **Spline error bound O(h⁴)** | Not directly applicable | Static receiver array; no trajectory interpolation needed in this thesis |
+| **M=10 → 0.696 dBm max error** | Accuracy benchmark | Could be cited as evidence that interpolation-based RT achieves sub-dB accuracy, supporting the broader claim that RT can predict received power within measurement uncertainty |
+| **Doppler formulation** | Not needed | This thesis uses static TX/RX; no Doppler |
+| **EuCAP 2025 origin** | Venue context | Presented at European Conference on Antennas and Propagation; confirms the method is current (2025–2026 state of the art) |
+| **Huawei co-authorship** | Institutional context | Industry–academic collaboration; confirms virtual drive testing via RT is an active Huawei/industry research direction alongside standardisation |
+
+---
+
+### Thesis Positioning Paragraph (ready to paste)
+
+> Deterministic ray tracing for virtual drive testing — computing the radio channel continuously along a vehicle trajectory — faces a fundamental sampling bottleneck: the channel must be sampled at the Nyquist spatial rate, requiring a full ray trace at every few centimetres at frequencies above 1 GHz. Brennan et al. [citation] address this by exploiting the piecewise structure of ray contributions: each reflected or diffracted ray exists only within a geometrically bounded lit region, and within that region the field factors into a slowly-varying amplitude and phase that can be interpolated from M+1 exact ray traces. With M = 6–10 samples per lit region, they achieve 100–170× speedup at 300 MHz relative to exact tracing at all 1200 positions, with sub-dB mean power error. This interpolation-based approach is architecturally distinct from the Monte Carlo stochastic path sampling used in this thesis — where GPU parallelism rather than spatial interpolation provides the acceleration, and receiver positions are fixed discrete measurement points rather than a continuous trajectory — but both strategies converge on the same geometric insight: the computationally expensive operation of exact ray tracing need not be repeated independently for every receiver in the scene.
+
+---
+
+### Verdict
+
+**Relevance to thesis: Low-Medium — different acceleration strategy (interpolation vs GPU Monte Carlo) and different receiver model (continuous trajectory vs static points), but the lit-region/factored-field framing is citable background and the speedup figures contextualise the computational challenge.**
+
+This is a 2026 open-access paper on CPU image-based RT acceleration via spatial interpolation along linear receiver trajectories, targeting virtual drive testing applications. It introduces no calibration methodology, no measurement-based validation, and no diffuse scattering model — all central concerns of this thesis. Its direct relevance is as a contemporaneous benchmark of the computational cost of deterministic RT (590 s for 1200 positions on a modern CPU) and as a theoretical reference for the lit-region geometry that underlies both image-based and BVH-accelerated RT. The factored-field representation A(s)·exp(−jR̂) is a useful conceptual bridge between image-based and stochastic path sampling methods. Cite at most once, in the introduction or computational methods section, as evidence that even without GPU acceleration, RT can be made practical through problem-specific structural insight.
