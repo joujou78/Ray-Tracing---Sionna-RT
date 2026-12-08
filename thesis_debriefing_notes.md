@@ -1250,3 +1250,40 @@ Diffraction: spline more stable than polynomial — polynomial ε_max grows with
 **Relevance to thesis: Low-Medium — different acceleration strategy (interpolation vs GPU Monte Carlo) and different receiver model (continuous trajectory vs static points), but the lit-region/factored-field framing is citable background and the speedup figures contextualise the computational challenge.**
 
 This is a 2026 open-access paper on CPU image-based RT acceleration via spatial interpolation along linear receiver trajectories, targeting virtual drive testing applications. It introduces no calibration methodology, no measurement-based validation, and no diffuse scattering model — all central concerns of this thesis. Its direct relevance is as a contemporaneous benchmark of the computational cost of deterministic RT (590 s for 1200 positions on a modern CPU) and as a theoretical reference for the lit-region geometry that underlies both image-based and BVH-accelerated RT. The factored-field representation A(s)·exp(−jR̂) is a useful conceptual bridge between image-based and stochastic path sampling methods. Cite at most once, in the introduction or computational methods section, as evidence that even without GPU acceleration, RT can be made practical through problem-specific structural insight.
+
+---
+
+## SAVE FOR LATER — Brennan 2026: Lit-Region / Factored-Field Framework
+
+**Paper:** Brennan et al. 2026 (DOI 10.1017/S1759078726103778) — debriefed above.
+
+### The framework in brief
+
+Every reflected or diffracted ray contribution exists only within a **lit region** [s_l, s_u] defined by geometric optics. Outside it the contribution is exactly zero — no interpolation needed.
+
+Inside the lit region, the field factors as:
+
+```
+E(s) = A(s) · exp(−j R̂(s))
+
+where:
+  A(s)   = slowly-varying amplitude [reflection coefficients × spreading R₁/(R₁+R₂)]
+  R̂(s)  = k(R₁ + R₂)  [total electrical path length; k = 2π/λ]
+  R₁     = source → reflection point
+  R₂     = reflection point → receiver at position s
+```
+
+Both A(s) and R̂(s) vary slowly within [s_l, s_u] → interpolate from M+1 exact evaluations.
+
+**Cubic spline error bound:** E ≤ (5/384) ‖f⁽⁴⁾‖∞ h⁴
+
+**Achieved:** M=10 cubic spline → 0.696 dBm max error, 0.054 ns delay error, 169× speedup at 300 MHz.
+
+### Why to revisit
+
+- If a continuous coverage prediction (heat map / drive route) is ever needed from Sionna RT paths, this framework is the right interpolation architecture — avoids re-running the GPU solver for every point.
+- The lit-region bound is directly computable from Sionna path geometry (`paths.vertices`): a receiver outside the geometric shadow of a reflection point contributes zero; this is already implicit in Sionna BVH culling but could be made explicit for spatial extrapolation.
+- The factored-field representation (amplitude × phase) maps onto Sionna's `paths.a` (complex amplitude) × `exp(−j·2π·f·paths.delays)` — the same decomposition, just accessed differently.
+
+### Status: **not yet implemented — flag for thesis Chapter on future work or computational methods appendix**
+
