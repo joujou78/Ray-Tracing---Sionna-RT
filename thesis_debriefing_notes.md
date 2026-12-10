@@ -1719,3 +1719,134 @@ Held-out TX: 4.99 dB (InF), 5.85 dB (InH). Link-level aggregate: 9.66 → 3.41 d
 
 **This lab's work does not invalidate any of our results.** Their better RMSE (3.2/5.8 dB) reflects (a) higher frequencies where the Rayleigh criterion eliminates diffuse scatter complexity, (b) a manually surveyed 3D model with sub-metre objects, and (c) 18 static pairs vs thousands of mobile route points. Our R²=0.835 (Nottingham 915 MHz) and R²=0.755 (Stevenage 3602 MHz) are achieved with fully automated OSM+LiDAR construction and CMA-ES material calibration — a valid and distinct contribution.
 
+
+---
+
+## Ying et al. 2026 — HoRAMA: Automated 3D Scene Reconstruction for RT (ICC 2026)
+
+**Citation:** Ying, M., Qian, G., Wang, X., Ma, P., Shakya, D., & Rappaport, T. S. (2026). HoRAMA: Holistic Reconstruction with Automated Material Assignment for Ray Tracing using NYURay. *Proc. IEEE International Conference on Communications (ICC)*, Glasgow, pp. 1–7. arXiv:2602.12942
+
+**Authors:** NYU WIRELESS, New York University (same lab as NYURay calibration paper J1)
+
+**Note on reading:** HTML full text read up to Section IV-B; remainder was model-extracted summary. Table II read verbatim from HTML. Source is non-preapproved — no verbatim quotes beyond short technical labels. All [Certain] tags below apply only to content read from the HTML source.
+
+---
+
+### 1. Domain context
+
+[Certain] HoRAMA addresses the scene construction bottleneck for RT: building a 3D environment model for a 700 m² factory currently takes expert operators approximately two months (manual measurement, CAD modelling, material assignment). HoRAMA reduces this to ~16 hours using RGB video from an iPhone 16 Pro and a fully automated pipeline. The core research question: can automated reconstruction match manual model accuracy for RT propagation prediction?
+
+[Certain] The paper explicitly frames outdoor OSM-based workflows as an alternative for outdoor environments, but notes they lack field measurement calibration capability and that "indoor environments lack open source databases." HoRAMA is presented as the indoor complement to OSM-based outdoor tools.
+
+---
+
+### 2. HoRAMA pipeline
+
+[Certain] 5-stage fully automated pipeline:
+
+| Stage | Tool / Algorithm | Key parameters |
+|-------|-----------------|----------------|
+| **Input capture** | iPhone 16 Pro, RGB video 1920×1440 at 60 fps, ~10 min walk for 700 m², ~1 GB H.265 | Operator walks at ~1 m/s, pans camera; output downsampled to 15 fps (~36,000 frames → 9,000 frames) |
+| **Dense SLAM** | MASt3R-SLAM (monocular, uncalibrated — no depth sensor, no known intrinsics) | Outputs per-frame pointmaps **X** with confidence maps **C**; loop closure + global optimisation |
+| **Point cloud filtering** | Confidence-weighted fusion: p̄ = Σ(C_k · Q_k · p_k) / Σ(C_k · Q_k); Huber robust weighting w(r) = min{1, k/|r|}, k=1.345; reprojection distance filter: reject points >0.1 m; cluster size filter: remove clusters <100 points | Retains 85–90% of points |
+| **Semantic segmentation** | PTv3 (Point Transformer V3), trained on S3DIS dataset, 12 semantic classes; Euclidean clustering of same-label neighbours → object instances | Each point labelled; e.g., two tables → two separate instances |
+| **VLM material assignment** | Qwen3-VL: crops source RGB frames at MASt3R-SLAM point-to-pixel correspondence per instance; majority vote across all visible frames | Materials: concrete, wood, metal, glass, plywood → mapped to ITU-R P.2040 ε_r/σ |
+| **Surface reconstruction** | Planar objects (walls, floors, ceilings): PLANA3R planar primitives, merge adjacent if dist ≤0.1 m and normal angle ≤10° (10° is tighter than PLANA3R default to preserve specular accuracy); Non-planar objects (furniture, machines): Poisson surface reconstruction (watertight manifold meshes) | Area-weighted least-squares plane fit; vertices projected onto fitted planes |
+| **Output** | Mitsuba-compatible XML with triangulated meshes, face-level material labels mapped to ITU-R P.2040 ε_r/σ | Same format as manual NYURay baseline — directly comparable |
+
+[Certain] Compute: dual NVIDIA RTX 4090 (24 GB each), AMD Ryzen Threadripper PRO 7975WX (32-core). Total pipeline time: ~16 hours for 700 m² factory.
+
+---
+
+### 3. RT simulation configuration
+
+[Certain, from Table I read verbatim:]
+
+| Parameter | Value |
+|-----------|-------|
+| Frequencies | 6.75 GHz and 16.95 GHz |
+| TX power | 0 dBm |
+| TX height AGL | 2.4 m |
+| RX height AGL | 1.5 m |
+| Antenna pattern | Isotropic (0 dBi) |
+| Polarization | Vertical |
+| Rays | 10⁶ (Fibonacci lattice) |
+| Max reflections | 5 |
+| Propagation mechanisms | Reflection, penetration, diffraction (**scattering disabled** — same as NYURay calibration paper) |
+| Materials | ITU-R P.2040 (ε_r/σ at 6.75 and 16.95 GHz) |
+| CIR cutoff | −160 dBm |
+| Sim time | ~5 s per T-R pair (RTX 4090) |
+
+[Certain] Scattering is disabled in both NYU papers (here and in the npj calibration paper). At 6.75/16.95 GHz (λ=44/17.7 mm), Rayleigh criterion confirms smooth surfaces (concrete h_rms ≈ 265 µm ≪ h_th_min ≈ 5.6/2.2 mm). This is the opposite regime from our thesis (915–3602 MHz) where scattering is essential.
+
+---
+
+### 4. Validation results
+
+[Certain, from Table II read verbatim] Measurement setup: 12 TX-RX pairs (5 LOS, 7 NLOS), 9–38 m separation in a 700 m² factory. Wideband sounder, 1 GHz bandwidth, 1 ns resolution. Horn antennas (15 dBi at 6.75 GHz, 20 dBi at 16.95 GHz); gains removed for isotropic comparison.
+
+**Matched MPC power RMSE (dB), mean ± std (median):**
+
+| Freq. | Scenario | Manual model | HoRAMA | HoRAMA − Manual |
+|-------|----------|-------------|--------|-----------------|
+| 6.75 GHz | LOS | 0.40 ± 0.46 (0.24) | 0.40 ± 0.38 (0.24) | 0.00 |
+| 6.75 GHz | NLOS | 3.65 ± 1.71 (4.05) | 3.54 ± 1.71 (3.40) | −0.11 (HoRAMA better) |
+| 6.75 GHz | Overall | 2.17 ± 2.10 (1.41) | 1.54 ± 1.86 (0.54) | **−0.63 (HoRAMA better)** |
+| 16.95 GHz | LOS | 0.59 ± 0.39 (0.40) | 1.89 ± 1.37 (1.71) | +1.30 |
+| 16.95 GHz | NLOS | 3.27 ± 1.41 (3.09) | 4.47 ± 4.30 (2.20) | +1.20 |
+| 16.95 GHz | Overall | 2.20 ± 1.75 (2.09) | 2.96 ± 3.09 (2.14) | +0.76 |
+| **Combined** | **LOS** | **0.48 ± 0.41 (0.38)** | **1.14 ± 1.24 (0.43)** | **+0.66** |
+| **Combined** | **NLOS** | **3.46 ± 1.51 (3.29)** | **4.06 ± 3.25 (2.71)** | **+0.60** |
+| **Combined** | **Overall** | **2.18 ± 1.90 (1.51)** | **2.28 ± 2.62 (1.71)** | **+0.10** |
+
+**Key observations:**
+- Combined overall gap is only 0.10 dB — HoRAMA matches manual model accuracy within noise
+- At 6.75 GHz, HoRAMA is actually better overall (1.54 vs 2.17 dB), likely due to Poisson-reconstruction smoothing removing spurious scatterers
+- At 16.95 GHz, HoRAMA is worse (+0.76 dB overall, +1.30 dB LOS) — attributed to outlier filtering and smoothing removing fine geometry that matters at λ=17.7 mm
+- LOS gap at 16.95 GHz (combined +0.66 dB, 2.4× worse) is the main limitation
+- NLOS combined gap (+0.60 dB) is small and likely within measurement uncertainty
+
+[Certain, from text] Material misclassification can cause 3–10 dB error per MPC interaction. Visual VLM classification cannot infer material thickness or internal structure.
+
+---
+
+### 5. Architecture comparison vs our thesis
+
+| Dimension | HoRAMA (Ying et al. 2026) | Our thesis (Sionna RT 2.0) |
+|-----------|--------------------------|---------------------------|
+| Environment type | Indoor factory (700 m²) | Outdoor urban (km scale) |
+| Input source | iPhone RGB video | OSM + EA LiDAR 1m + nDSM |
+| 3D reconstruction | MASt3R-SLAM + PTv3 segmentation + PLANA3R/Poisson | Custom shapely-based OSM→PLY builder; terrain from DTM |
+| Material assignment | Qwen3-VL per object instance (visual) + ITU-R P.2040 | CMA-ES/Powell calibration on εᵣ/σ/S from RSRP data |
+| Material calibration | None (ITU-R P.2040 defaults, not optimised to measurements) | Full material parameter optimisation per site |
+| Output format | Mitsuba XML (same as our scene.xml) | Mitsuba XML (scene_v4_full/scene.xml) |
+| Frequencies | 6.75 and 16.95 GHz (scattering OFF) | 915–3602 MHz (scattering critical) |
+| Scale | 700 m², 12 T-R pairs | Multi-km, thousands of mobile route points |
+| Automation | Fully automated (phone + pipeline) | Semi-automated (OSM + LiDAR + python scripts) |
+| OSM comparison | Explicitly noted as outdoor-only, no calibration capability | Primary input for building geometry |
+| Compute for scene build | ~16 hours (dual RTX 4090) | ~15 min (scene builder CELL 4 run on CPU) |
+
+**Key contrast:** HoRAMA optimises for geometric fidelity (sub-centimetre clutter, smooth surface reconstruction) at the cost of 16 hours compute and no material calibration. Our pipeline optimises for material calibration (CMA-ES on 6–19 free parameters) at the cost of simplified geometry (OSM polygon extrusions, no sub-metre clutter). Both are valid — the approaches are complementary, not competing.
+
+---
+
+### 6. What Is Directly Usable
+
+| Item | Usability | Action |
+|------|-----------|--------|
+| MASt3R-SLAM + PTv3 + Qwen3-VL pipeline concept | **Future work reference** | Directly relevant to "per-building material diversity" listed in CLAUDE.md as "Very High complexity." HoRAMA shows it is achievable with computer vision. Not adoptable for current outdoor pipeline. |
+| PLANA3R planar primitive merging | **Conceptual** | An alternative to our extrude_polygon approach; better for indoor with complex geometry. Not relevant for outdoor OSM buildings. |
+| VLM material assignment (Qwen3-VL) | **Future work reference** | Automated alternative to current ITU-R P.2040 manual lookup; requires camera imagery of building facades. Could reduce manual calibration effort. |
+| Combined RMSE 2.28 dB vs 2.18 dB result | **Direct citation** | Key result demonstrating that automated 3D reconstruction can match manual model accuracy within 0.10 dB for indoor RT at 6.75/16.95 GHz. Cite in thesis discussion of scene construction methods. |
+| "OSM lacks calibration capability" statement | **Direct citation** | Explicit acknowledgement from the same lab that OSM-based tools cannot be calibrated against measurements — validates our CMA-ES calibration approach as a necessary addition. |
+| Mitsuba XML output format | **Confirms standard** | Both labs (NYU + ours) use the same Mitsuba XML format for RT input. Validates our scene.xml as the correct exchange format. |
+| 16.95 GHz LOS gap (+1.30 dB) | **Limitation note** | At λ=17.7 mm, automated smoothing removes fine geometry that contributes to LOS MPC accuracy. At 915 MHz (λ=328 mm), this would be negligible — automated reconstruction is more viable at our frequencies. |
+
+---
+
+### 7. Verdict
+
+[Certain] HoRAMA is a Tier-2 reference for this thesis: it establishes that automated 3D reconstruction from commodity hardware can achieve near-manual RT accuracy at upper mid-band. For this thesis the primary citation value is: (a) confirmation that automated scene construction methods are viable and do not forfeit RT accuracy, and (b) explicit acknowledgement that OSM-based outdoor tools lack the measurement calibration capability that our CMA-ES pipeline provides. HoRAMA's 2.28 dB combined MPC RMSE (automated) vs 2.18 dB (manual) is a usable benchmark only for the indoor factory scenario — it does not directly compare to our outdoor urban RMSE figures, which are substantially higher due to larger-scale NLOS propagation, mobile routes, and the absence of wideband MPC data in the Ofcom datasets.
+
+**Thesis framing:** HoRAMA demonstrates the hardware-intensive path (phone + LiDAR-class SLAM + 16 hours + VLM) to geometric fidelity. Our thesis takes the data-intensive path (OSM + LiDAR DTM + CMA-ES + site measurements) to material calibration. The two approaches address different bottlenecks in the RT accuracy gap: HoRAMA targets geometry; we target material properties. The combined pipeline (HoRAMA for geometry + CMA-ES for materials) is an obvious direction for future work.
+
