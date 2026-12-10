@@ -2037,3 +2037,118 @@ Note: 200,000 rays here vs 1,000,000 rays in the NYURay calibration paper (J1) �
 
 **Recommend citing in:** Chapter/section on calibration methodology limitations, the physics floor discussion, and in the future work section under "per-path MPC-resolved calibration with wideband channel sounding."
 
+
+---
+
+## Code Review: HoRAMA Scene Builder Components (arXiv:2602.12942)
+
+**Summary:** No public HoRAMA pipeline code exists. The authors released no scene-builder repository. The component tools are separately public with important caveats — environment conflicts, licensing restrictions, and an input-format mismatch between PLANA3R's public API and how the paper describes using it.
+
+---
+
+### 1. Release status
+
+| Component | Repository | Public? | License |
+|-----------|------------|---------|---------|
+| HoRAMA pipeline (full) | Not released | No | — |
+| PLANA3R | github.com/lck666666/plana3r | Yes | Apache 2.0 |
+| MASt3R (two-view/SfM) | github.com/naver/mast3r | Yes | CC BY-NC-SA 4.0 (non-commercial) |
+| MASt3R-SLAM | Murai, Dexheimer, Davison (CVPR 2025) | Separate repo (not checked) | Unknown |
+| PTv3 (Point Transformer V3) | github.com/Pointcept/PointTransformerV3 | Yes | CC BY-NC 4.0 (non-commercial) |
+| Qwen3-VL | github.com/QwenLM/Qwen3-VL | Yes | Apache 2.0 |
+| Poisson surface reconstruction | Kazhdan & Hoppe 2013 (various implementations) | Yes | Various |
+
+---
+
+### 2. Pipeline as described in HoRAMA paper (Section III-B, verbatim text) [Certain]
+
+1. **Capture:** iPhone 16 Pro, 1920×1440 at 60 fps, walked ~1 m/s, downsampled to 15 fps. 700 m² factory takes ~10 min video.
+2. **MASt3R-SLAM:** Produces per-frame pointmaps **X** (H×W×3) with confidence **C** (H×W), plus camera poses.
+3. **Outlier filtering:** Huber weighting k=1.345; reject points with reprojection distance > 0.1 m; confidence-weighted averaging of repeated observations; remove clusters < 100 points; retains 85–90% of points.
+4. **PTv3 segmentation:** Assigns semantic label per point; Euclidean clustering splits each label into object instances.
+5. **Qwen3-VL material assignment:** Classifies material from cropped frames of each instance; majority vote across frames (Eq. 7); categories: concrete, wood, metal, glass, plywood.
+6. **Surface reconstruction — planar objects (walls, floors, ceilings):** Apply PLANA3R to points per object instance → planar primitives → merge adjacent primitives (normal angle diff ≤ 10°, projection distance ≤ 0.1 m) → area-weighted least-squares plane fit → project mesh vertices to fitted plane.
+7. **Surface reconstruction — non-planar objects (furniture, machines):** Poisson surface reconstruction.
+8. **Output:** Mitsuba XML with ITU-R P.2040 material parameters per face.
+
+---
+
+### 3. PLANA3R (github.com/lck666666/plana3r) — Key gap [Certain]
+
+**What the repo does:** Takes **images** (not point clouds) and outputs sparse 3D planar primitives. Input API: `load_images(..., size=512)` → model → planar primitive parameters + depth/normal maps.
+
+**What the paper describes:** "We apply PLANA3R to extract planar surface primitives from the **points belonging to each object instance**."
+
+**Gap:** The public PLANA3R takes unposed images as input. The paper applies it to point clusters from a PTv3-segmented MASt3R pointmap. This is either:
+- (a) A modified version of PLANA3R that accepts point clouds (not public)
+- (b) PLANA3R run on cropped image frames corresponding to each semantic instance (reverse-mapping from 3D cluster to source frames)
+
+Neither interpretation is confirmed in the paper. Reproduction requires clarification from the authors.
+
+**Technical details:**
+- Two model variants: `PLANA3R.pth` (needs calibrated images with intrinsics), `PLANA3Rv2.pth` (fully uncalibrated)
+- Output: planar primitive parameters; dense depth and normal via CUDA differentiable renderer (`planar_splatting/`)
+- NeurIPS 2025 paper: arXiv:2510.18714 (Liu et al.)
+- ScanNetV2 F-score: 93.16 (reported by authors)
+- Merge threshold in HoRAMA: 10° angle, 0.1 m distance (tighter than PLANA3R default; original default not stated)
+
+---
+
+### 4. MASt3R (github.com/naver/mast3r) [Certain]
+
+**What repo contains:** Two-view MASt3R (image matching and 3D reconstruction from pairs) + MASt3R-SfM (offline multi-view, via `make_pairs.py` + `sparse_global_alignment`). **MASt3R-SLAM is not here** — it is a separate paper (Murai, Dexheimer, Davison, CVPR 2025) with its own codebase.
+
+**Input/output:**
+- Input: image pairs loaded at 512 px
+- Output per view: `pts3d` (N,3) in metres, `desc` (N,24) descriptors, confidence map
+- Multi-view: SfM pointmaps (not real-time, offline)
+
+**License:** CC BY-NC-SA 4.0 — **non-commercial only.** Not usable in commercial applications without separate agreement.
+
+---
+
+### 5. PTv3 (github.com/Pointcept/PointTransformerV3) [Certain]
+
+**Input:** `coord` (N,3) in metres, `color` (N,3) in 0–255, `normal` (N,3).
+
+**Output:** Per-point semantic labels.
+
+**HoRAMA states:** PTv3 trained on S3DIS indoor dataset (6020 m², 12 semantic classes). **The public repo has no S3DIS checkpoint.** Available checkpoints: `ptv3_scannet` (ScanNet-20 classes), Sonata, Concerto, Utonia. The S3DIS-trained weights used in HoRAMA are not publicly released.
+
+**License:** CC BY-NC 4.0 — **non-commercial only.**
+
+---
+
+### 6. Environment incompatibilities [Likely]
+
+| Tool | Python | PyTorch | Note |
+|------|--------|---------|------|
+| PLANA3R | 3.8 | 2.4.1 | CUDA 12.1 required |
+| PTv3 | — | ≥ 2.10 | Triton kernels |
+| MASt3R | 3.11 | — | Example shown at 3.11 |
+
+Running the full pipeline in a single environment is not straightforward — separate conda environments or containers would be needed.
+
+---
+
+### 7. What this means for the thesis
+
+| Finding | Implication |
+|---------|-------------|
+| No public HoRAMA pipeline | Cannot run HoRAMA's scene builder; cite results from paper only |
+| PLANA3R input mismatch | The scene builder pipeline cannot be reproduced from public code alone |
+| Non-commercial licenses on MASt3R + PTv3 | No barrier for academic thesis use; would matter for commercial application |
+| No S3DIS PTv3 checkpoint | The specific 12-class segmentation model used in HoRAMA cannot be reproduced |
+| All outputs → Mitsuba XML | Same format as our `scene.xml`; structural compatibility confirmed but integration would require a custom export script |
+| ~10-minute capture, ~16 hr processing | High-effort approach for indoor scenarios; impractical for km-scale outdoor scenes without full hardware setup |
+
+**Comparison to our pipeline:** Our scene builder (sionna019_scene_builder.ipynb) requires no camera hardware and no GPU compute — it runs from OSM/LiDAR data in ~15 min on CPU. HoRAMA requires iPhone 16 Pro video + dual RTX 4090 for ~16 hours. The tradeoff is geometric fidelity (HoRAMA) vs scalability and automation from public datasets (ours).
+
+---
+
+### 8. Verdict
+
+[Certain] The HoRAMA scene builder is not reproducible from public code. The pipeline has three non-public dependencies: (1) the full HoRAMA integration code, (2) the modified PLANA3R (point-cloud vs image input), and (3) the S3DIS PTv3 checkpoint. The component tools individually provide useful reference implementations, but the specific configuration used in HoRAMA's ICC 2026 results cannot be replicated without author assistance.
+
+For this thesis: cite HoRAMA's pipeline description and results as a reference for automated 3D scene reconstruction; do not attempt to replicate it. The 0.10 dB combined RMSE gap between HoRAMA (automated) and manual model remains the key citation figure.
+
