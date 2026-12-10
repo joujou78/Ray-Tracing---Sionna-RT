@@ -1850,3 +1850,190 @@ Held-out TX: 4.99 dB (InF), 5.85 dB (InH). Link-level aggregate: 9.66 → 3.41 d
 
 **Thesis framing:** HoRAMA demonstrates the hardware-intensive path (phone + LiDAR-class SLAM + 16 hours + VLM) to geometric fidelity. Our thesis takes the data-intensive path (OSM + LiDAR DTM + CMA-ES + site measurements) to material calibration. The two approaches address different bottlenecks in the RT accuracy gap: HoRAMA targets geometry; we target material properties. The combined pipeline (HoRAMA for geometry + CMA-ES for materials) is an obvious direction for future work.
 
+
+---
+
+## Paper: SPARC — Sparse Path-Aware Residual Calibrator for Wireless Ray Tracing at Upper Mid-Band
+
+**Citation:** Ying, M., Qian, G., Wang, X., Liu, X., Gupte, I. S., Ma, P., Shakya, D., & Rappaport, T. S. (2026). SPARC: Sparse Path-Aware Residual Calibrator for Wireless Ray Tracing at Upper Mid-Band. *Proceedings of IEEE GLOBECOM 2026*. arXiv:2609.06077v1 [eess.SP], 05 Sep 2026. CC BY 4.0.
+
+**Authors:** NYU WIRELESS, New York University, Brooklyn, NY.
+
+**Primary topic:** Per-path post-processing residual calibrator for ray-tracing MPC power prediction, applied to indoor wideband channels at 6.75 and 16.95 GHz.
+
+---
+
+### 1. Domain context
+
+[Certain] Raw RT at upper mid-band gives per-MPC power errors of 19–24 dB in cluttered indoor settings (factory floor, open-plan office). Material calibration (simulated annealing, coordinate descent, differentiable RT) addresses Fresnel loss per existing path but cannot change path topology — it has a bounded maximum effect. Geometry error from missing clutter, displaced surfaces, and simplified 3D models dominates the residual bias. SPARC addresses this residual from the path-feature side: given one completed RT run with standard outputs (power, delay, bounce count, material labels, angles), it fits a sparse linear correction that absorbs structured geometry error without modifying the ray tracer or rerunning it.
+
+**Motivation gap:** At 1 bounce, mean bias is 19.2 dB. At 3 bounces, 23.1 dB. The material-correctable ceiling for 3 bounces (Theorem 1) is 18.84 dB — below the observed bias. This demonstrates that material tuning alone cannot close the gap; path-geometry features are needed.
+
+---
+
+### 2. Core algorithm — SPARC
+
+| Component | Detail |
+|-----------|--------|
+| **Calibration form** | Linear: g(x) = wᵀz + b; correction applied as P_cal = P_RT − g(x) (Eq. 12) |
+| **Regression** | Ridge regression with penalty α on ‖w‖²; α grid = {0.1, 1, 10, 50, 100, 500, 1000} |
+| **Feature selection** | Rank features by \|w_j\| from full ridge fit per training fold; select top-k subset |
+| **Hyperparameter tuning** | Nested leave-one-group-out (LOGO) CV: outer fold = one TX–RX pair × frequency; inner LOGO selects (k*, α*) minimising RMSE |
+| **Final model** | Majority-vote subset S across outer folds; refit ridge on all N samples |
+| **Deployment** | Run RT once; extract x per path; apply Eq. 12. No measurements, no power gate, no extra RT runs |
+| **MPC matching (training)** | Hungarian algorithm, 10 ns delay tolerance |
+| **Power gate (training)** | Discard pairs with \|ΔP\| > 30 dB (InF) or 38 dB (InH); training-data filter only |
+| **Deployment gate** | None — applied to all RT paths; raises RMSE by ≤0.4 dB (InF), ≤1.0 dB (InH) |
+| **Target** | Integrated energy of each dominant matched MPC on 1 GHz band-limited PDP (dBm) |
+
+---
+
+### 3. Theorem 1 — Material-Correctable Bound Under Fixed Geometry
+
+[Certain] For a fixed traced path with n interactions, each using a planar-interface Fresnel model, and with admissible parameter perturbation ρ_m per material:
+
+**Conclusion:** |ΔP_mat| ≤ Σ_k (S_mk · ρ_mk + ½ · H_mk · ρ_mk²)
+
+where S_mk is the supremum of the gradient norm and H_mk is the supremum of the Hessian spectral norm for material m at interaction k (Eqs. 7–8).
+
+**Corollary:** With η_max = max per material/angle of (S·ρ + ½·H·ρ²), an n-bounce path changes by at most n · η_max. At ρ_m = 0.30 × nominal permittivity:
+
+| Material | η_max (dB) | 3-bounce ceiling |
+|----------|-----------|-----------------|
+| Wood (plywood-equivalent) | **6.28** | 18.84 dB |
+| Plywood | 3.74 | 11.22 dB |
+| Concrete | 1.91 | 5.73 dB |
+| Glass | 1.68 | 5.04 dB |
+
+**Key inference:** The 3-bounce ceiling of 18.84 dB is below the observed mean bias of 23.1 dB at triple bounces → material tuning **cannot** explain the full residual; geometry error dominates.
+
+**Scope limitation [Certain]:** The bound applies only to fixed-topology paths. Path creation, blockage, rerouting, and interaction-order changes fall outside the material-only framework. η_max is computed numerically, not analytically.
+
+---
+
+### 4. Feature set (19 candidates)
+
+[Likely — reconstructed from paper's listing]
+
+| # | Feature | Geometric interpretation |
+|---|---------|--------------------------|
+| 1 | Bounce count | Per-bounce accumulation of geometry error |
+| 2 | Squared bounce count | Nonlinear accumulation |
+| 3–5 | Material indicators (3 binary) | Plywood/wood, concrete, glass surface type |
+| 6 | Excess delay | Path extra delay beyond LOS |
+| 7 | TX–RX distance | Propagation distance |
+| 8 | LoS flag | LOS vs NLOS regime |
+| 9 | Frequency flag | 6.75 vs 16.95 GHz indicator |
+| 10 | Cluster size | Number of co-arriving MPCs |
+| 11 | RT predicted power | Stronger paths carry smaller errors (key feature) |
+| 12 | Log delay | Logarithmic delay encoding |
+| 13–16 | Interaction terms | Bounce×frequency, bounce×LoS, bounce×cluster size, bounce×zenith |
+| 17 | Departure zenith angle θt | TX elevation geometry |
+| 18 | Arrival zenith angle θr | RX elevation geometry |
+| 19 | Azimuth difference φr − φt | Horizontal scattering angle |
+
+**Four universally retained features (InF and InH):** RT predicted power, frequency indicator, TX–RX distance, squared bounce count.
+
+---
+
+### 5. RT configuration
+
+[Certain] NYURay: 200,000 launched rays per link, maximum depth 3, diffraction and refraction enabled, diffuse scattering **disabled**. This is the same scattering-off configuration used in the HoRAMA and NYURay calibration papers (Rayleigh criterion: at 6.75–16.95 GHz, h_th_min ≤ 5.6 mm vs typical h_rms = 0.26 mm → surfaces electrically smooth → scattering inactive).
+
+Note: 200,000 rays here vs 1,000,000 rays in the NYURay calibration paper (J1) — shorter indoor paths require fewer rays to achieve comparable coverage.
+
+---
+
+### 6. Experimental results
+
+#### Table II — Per-path power RMSE (dB), InF and InH [Certain]
+
+| Method | InF (RMSE dB) | InH (RMSE dB) |
+|--------|--------------|--------------|
+| Uncalibrated RT (ITU-R P.2040-3 defaults) | 18.74 | 23.12 |
+| NYURay-form material LS (LOPO CV) | 11.83 | 16.41 |
+| Global mean offset | 9.52 | 13.23 |
+| Gradient boosting (100 trees, depth 3, lr=0.05) | 5.92 | 5.86 |
+| **SPARC (sparse ridge, LOGO CV)** | **4.74** | **5.39** |
+
+- SPARC margin over gradient boosting: **1.18 dB (InF), 0.47 dB (InH)**
+- SPARC uses **4 linear weights** vs 100 trees with 3 depth = 100+ parameters
+- Link-level aggregate: received-power RMSE 9.66 → 3.41 dB across InF TX–RX groups
+
+#### Table III — Cross-environment and leave-one-out results (dB) [Likely, from summary]
+
+| Protocol | RMSE (dB) |
+|----------|-----------|
+| Self-calibrated InF (LOGO CV) | 4.74 |
+| Self-calibrated InH (LOGO CV) | 5.39 |
+| Train InH, test InF (cross-env) | 8.80 |
+| Train InF, test InH (cross-env) | 9.59 |
+| Joint InF + InH (LOGO CV) | 5.73 |
+| Leave-one-TX-out InF (3 folds) | 4.99 |
+| Leave-one-TX-out InH (4 folds) | 5.85 |
+
+- Cross-environment transfer degrades by ~4 dB vs self-calibration but stays well below uncalibrated baseline
+- Joint training (5.73 dB) is mid-way between the two self-calibrated values — evidence of environment-specific structure
+- Leave-one-TX-out (4.99/5.85 dB) is only 0.25–0.46 dB worse than full LOGO CV — strong generalisation within site
+- Training efficiency: 7–8 TX–RX pairs within 1 dB of full-data performance
+
+#### Feature selection in practice
+
+- InF: 9–10 of 19 features retained per fold; 4 universal features always selected
+- InH: 6–8 features retained per fold; same 4 universal features
+- Five linear estimators (ridge, Lasso, elastic net, Bayesian ridge, Huber) differ by ≤0.13 dB — model form is not the bottleneck
+- All-feature ridge (4.81 dB InF) vs sparse SPARC (4.74 dB InF): sparsity costs only 0.07 dB while improving interpretability
+
+---
+
+### 7. Architecture comparison vs our thesis (Sionna RT 2.0)
+
+| Dimension | SPARC (Ying et al. 2026) | Our thesis (Sionna RT 2.0) |
+|-----------|--------------------------|---------------------------|
+| Environment | Indoor factory + hotspot (meter-scale T-R pairs) | Outdoor urban km-scale (mobile route) |
+| Calibration level | Per-path MPC power | Per-site aggregate path loss (RSRP) |
+| Calibration method | Post-processing linear residual on RT outputs | CMA-ES/Powell on εᵣ/σ/S material parameters |
+| RT runs needed | One | Multiple (Phase 0 scalar + Phase 2 material + eval) |
+| Feature extraction | From completed RT outputs (bounce count, angles, delay) | From material parameters (ε, σ, S) |
+| Generalisation tested | Cross-environment (InF↔InH) | Cross-frequency (same scene, different f) |
+| Measurement type | Wideband PDP (MPC-resolved, 1 GHz BW) | Narrowband RSRP (path-loss only, no MPC resolution) |
+| Scattering | Disabled (surfaces smooth at 6.75–16.95 GHz) | Critical (surfaces rough at 915–3602 MHz; scatter=ON best method) |
+| Output metric | Per-path MPC RMSE (dB) | Link-level RSRP RMSE / R² |
+| Sparsity | Explicit (4 universal features) | Implicit (bounded material parameter space) |
+| Rayleigh criterion | h_th_min ≤ 5.6 mm → scattering off | h_th_min 41 mm (915 MHz) → scattering on |
+
+**Key contrast:** SPARC operates in a wideband per-path regime where the RT simulator resolves individual MPCs — allowing path-level feature engineering impossible with narrowband Ofcom RSRP data. Our thesis must calibrate at the link level (RSRP) where individual MPCs are not measured, making feature-based per-path correction non-applicable directly. SPARC's approach becomes relevant for this thesis if future wideband channel sounding data is obtained.
+
+---
+
+### 8. What Is Directly Usable
+
+| Item | Usability | Action |
+|------|-----------|--------|
+| Theorem 1 (material-correctable bound) | **Direct citation** | Formally supports the claim that material-only calibration has a ceiling. Cite to justify why CMA-ES alone cannot close the RMSE gap in our thesis. |
+| η_max = 6.28 dB (wood) ceiling at ±30% ε variation | **Direct citation** | Quantifies the material calibration headroom. At 1 bounce = 6.28 dB, 3 bounces = 18.84 dB — below our observed uncalibrated RMSE floors. |
+| "Geometry error dominates over material error" finding | **Direct citation** | Explicitly justifies the physics floor argument. The 23.1 dB observed > 18.84 dB material ceiling → remaining gap is structural, not material. |
+| Cross-environment RMSE table (Table III) | **Comparator** | Provides an upper-bound reference for generalisation cost (~4 dB) when applying a calibrated model to a new but similar environment. |
+| 4 universal features (RT power, frequency, distance, bounce²) | **Conceptual** | If the thesis is ever extended to wideband per-path data, these are the starting features for a SPARC-like calibrator. |
+| Link-level aggregate RMSE 9.66→3.41 dB (InF) | **Comparator** | Shows that per-path calibration drastically improves aggregate link-level predictions — motivates MPC-resolved data for future urban RT campaigns. |
+| LOGO CV methodology | **Methodological** | Nested LOGO CV with TX–RX pair as group is directly applicable to any structured outdoor calibration problem with multiple TX positions. |
+| Table II (gradient boosting vs linear SPARC) | **Methodological** | Demonstrates that sparse linear models can outperform tree ensembles in RT residual calibration — a counter-intuitive result with practical implications for calibration method choice. |
+
+---
+
+### 9. Thesis positioning
+
+[Certain] SPARC is the C1 companion paper to the J1 NYURay calibration paper (arXiv:2507.07698, npj Wireless Technology 2026). Together they represent the most complete RT calibration pipeline in the NYU WIRELESS group's 2026 output: J1 handles T-R location calibration + material calibration at the link level; C1 (SPARC) handles per-path MPC residual correction after J1's pipeline runs.
+
+[Likely] For this thesis, SPARC contributes three citation points: (1) Theorem 1 as formal proof of the material calibration ceiling, supporting our CLAUDE.md statement that "R² ceiling ~0.5 for pure geometry+material calibration" (arXiv:2507.19653); (2) the finding that geometry error dominates material error, which explains why our CMA-ES calibration converges near but not at the 3GPP σ_SF physics floor; and (3) the cross-environment transfer results, which give a data-driven estimate (~4 dB penalty) for applying a calibrated model to an unseen but similar site — relevant to multi-site generalisation across the five sites in our study (Nottingham, Stevenage, Southampton, London, Scar Hill).
+
+**Limitation for direct adoption:** The Ofcom datasets contain only link-level RSRP (no wideband PDP, no MPC resolution), so SPARC's per-path correction cannot be applied to our data. The methodology is a future-work direction if site-calibrated wideband channel sounders were deployed at the same locations.
+
+---
+
+### 10. Verdict
+
+[Certain] SPARC is a Tier-1 methodological reference for the calibration limitation discussion. Theorem 1 provides the strongest formal argument that material calibration has a bounded maximum effect, and the experimental results (19–24 dB raw, 4.74–5.39 dB with SPARC) demonstrate what per-path calibration can achieve with wideband data. The 4 universal features are directly interpretable and confirm the intuition behind our per-path P.833 correction at 3602 MHz (each path individually attenuated, not a per-receiver average). For this thesis the primary citation value is as a physics-floor justification tool, not as an adoptable method — the data modality mismatch (narrowband vs wideband) is fundamental.
+
+**Recommend citing in:** Chapter/section on calibration methodology limitations, the physics floor discussion, and in the future work section under "per-path MPC-resolved calibration with wideband channel sounding."
+
