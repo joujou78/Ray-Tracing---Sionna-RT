@@ -2739,3 +2739,87 @@ The key methodological difference is that NYURay handles location uncertainty ex
 
 [Certain] Tier-2 supporting reference. Directly relevant to thesis methodology (same OSM+Sionna RT pipeline, same terrain-contact problem, same SRTM limitation). Best citation uses: (1) scene-generation error is small (0.276 dB median) vs material calibration error (6–12 dB RMSE) — separates sources of error; (2) SRTM 30m limitation for Scar Hill discussion; (3) terrain-contact fix validation (independent confirmation that our RegularGridInterpolator approach is correct). NOT a primary R²/RMSE benchmark reference — no measured propagation data, only scene-to-scene consistency. Code at https://github.com/hslyu/sionna-scene-baker is a useful reference for future site extensions.
 
+
+---
+
+### 9. Code Review Addendum (github.com/hslyu/sionna-scene-baker, 2026-12-12)
+
+Source files reviewed: `src/materials.py`, `src/terrain.py`, `src/geometry.py`, `docs/usage.md`, `requirements.txt`.
+
+#### 9.1 GPT-5.5 material assignment — paper claim vs actual code
+
+[Certain] The paper (Section III-C) describes "GPT-5.5 agentic material assignment." The public repository's `src/materials.py` contains **no LLM calls**. The actual `material_for_mesh()` function is a seven-line rule-based string match on the mesh name:
+
+```python
+def material_for_mesh(mesh_name: str) -> str:
+    if "water" in mesh_name:        return "water"
+    if "vegetation" in mesh_name:   return "vegetation"
+    if "areas_park" in mesh_name:   return "park"
+    if "road" in mesh_name:         return "road"
+    if "roof" in mesh_name:         return "building_roof"
+    if "building" in mesh_name:     return "building_wall"
+    return "ground"
+```
+
+[Likely] Three possible explanations: (a) the GPT-5.5 component is an optional/planned extension not yet released; (b) it was removed before the public code release; (c) the paper overstated the implementation. No other source file in the public repo (osm_reader.py, mitsuba_xml.py, cli.py) appears to contain LLM calls based on the directory listing. The thesis debriefing's architecture comparison table row "GPT-5.5 agentic semantic → ITU classes" should be treated as [Likely] until confirmed by authors.
+
+**Correction to Section 5 (Architecture Comparison), row "Material assignment":**
+- Paper claim: GPT-5.5 agentic semantic → ITU classes [Likely]
+- Public code: Rule-based string matching on mesh name (`material_for_mesh()`) [Certain]
+
+#### 9.2 Default material parameters
+
+[Certain] SceneBaker's hardcoded default parameters in `MATERIALS` dict:
+
+| Material | εᵣ | σ (S/m) | S | Notes |
+|----------|-----|---------|---|-------|
+| building_wall | ITU concrete | — | 0.10 | `itu-radio-material` plugin |
+| building_roof | ITU concrete | — | 0.10 | `itu-radio-material` plugin |
+| road | 3.18 | 0.003 | 0.20 | Custom |
+| vegetation | **1.50** | **0.010** | **0.60** | Near-transparent, high scatter |
+| park | 2.00 | 0.020 | 0.30 | |
+| water | 80.0 | 0.50 | 0.02 | |
+| ground | ITU medium_dry_ground | — | 0.30 | `itu-radio-material` plugin |
+
+[Certain] These are **uncalibrated initial values** — the paper explicitly states no material calibration is performed. The 0.276 dB median scene-to-scene gap vs Blender was achieved with these defaults.
+
+Comparison with our calibrated Nottingham 915 MHz values:
+
+| Parameter | SceneBaker vegetation | Our vegetation (calibrated) | Note |
+|-----------|----------------------|----------------------------|------|
+| εᵣ | 1.50 | 17.0 (canopy_itu_vegetation) | 11× difference |
+| σ (S/m) | 0.010 | 0.15 (ITU-R P.833 at 915 MHz) | 15× difference |
+| S | 0.60 | 0.35–0.50 (calibrated) | broadly similar |
+
+[Certain] The SceneBaker paper's scene-to-scene consistency metric (0.276 dB) tests geometry pipeline fidelity only — not propagation accuracy against measurements. Its vegetation εᵣ=1.50 is effectively transparent (our canopy_itu_vegetation also uses εᵣ=1.50 with DISABLE_VEG_DISCS=True), so the material choice has minimal effect on the coverage-field comparison. This does not invalidate the 0.276 dB figure — it confirms the scene-generation geometry is faithful to Blender regardless of material values.
+
+#### 9.3 Terrain implementation
+
+[Certain] `src/terrain.py` downloads SRTM HGT tiles from AWS (`elevation-tiles-prod/skadi`), not OpenTopography. Bilinear interpolation is implemented from scratch in `HgtTile.elevation()` using the standard 2×2 grid formula. `base_elevation` defaults to `0.0` in `TerrainModel.from_directory()` — no scene-datum offset is applied. 
+
+Comparison with our approach:
+
+| Feature | SceneBaker terrain.py | Our CELL 3/4 |
+|---------|----------------------|-------------|
+| Data source | SRTM HGT from AWS | EA LiDAR DTM (Nottingham), SRTM (Scar Hill) |
+| Resolution | 30m (SRTM) | 1m (EA LiDAR) or 30m (SRTM) |
+| Interpolation | Bilinear (from scratch) | `scipy.interpolate.RegularGridInterpolator` |
+| Scene-datum offset | 0.0 (not applied) | `origin_elev_asl_m` = 50.55 m subtracted |
+| Coordinate system | WGS84 lat/lon | EPSG:27700 BNG (always_xy=True) |
+
+[Certain] The scene-datum offset omission in SceneBaker is benign for scene-to-scene consistency comparisons (Blender and SceneBaker use the same omission) but would affect absolute TX/RX height above terrain for propagation simulations. Our notebooks subtract `origin_elev_asl_m` so that TX scene-local Z = terrain_z + TX_AGL_M = 79.2 + 17 = 96.2 m — physically correct for western Nottingham high ground.
+
+#### 9.4 Vegetation geometry
+
+[Certain] SceneBaker renders vegetation as **solid 0.5 m deep box volumes** (closed walls on all sides) via `add_vegetation_polygon()` in `geometry.py`. This is distinct from our horizontal disc approach (flat circular PLYs at canopy top, 20 m spacing). SceneBaker's solid volumes provide more surface interactions per ray but do not approximate volumetric attenuation any better than our discs — both are surface-only representations. The 0.5 m depth means rays passing vertically through vegetation hit two surfaces (top + bottom) while horizontal rays hit side walls.
+
+#### 9.5 Dependencies
+
+[Certain] `requirements.txt` lists four packages: `numpy`, `requests`, `mapbox-earcut`, `shapely`. No TensorFlow, Sionna, or GPU dependency in the builder itself. The returned scene object is a standard `sionna.rt.Scene` loaded via `sionna.rt.load_scene()` — the caller's environment provides Sionna. This confirms SceneBaker is a pure scene-generation tool; propagation simulation and material calibration are entirely the caller's responsibility.
+
+#### 9.6 Updated thesis positioning
+
+[Certain] The code review confirms SceneBaker's role as a scene-generation tool (OSM → Mitsuba XML → `sionna.rt.Scene`) with no calibration pipeline. This strengthens the thesis framing: our notebooks address both scene generation (CELL 0–CELL 4) and material calibration (CELL CAL / CMA-ES), which SceneBaker explicitly defers to future work.
+
+[Certain] The GPT-5.5 discrepancy reduces the novelty gap between SceneBaker's material assignment and our approach. If the public code reflects the actual implementation, both use rule-based heuristics (SceneBaker: mesh-name string matching; ours: OSM type-tag → geometry layer → ITU class). The difference is that our calibration then optimises εᵣ, σ, S per ITU class via Powell/CMA-ES against measured RSRP.
+
