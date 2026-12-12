@@ -8,6 +8,31 @@ Ray tracing simulation of the Ofcom 2018 Nottingham 915 MHz dataset using Sionna
 - Scene directory: `~/sionna_rt/nottingham_ofcom2018_915mhz_dem/scene_v4_full/`
 - Working branch: `claude/cool-cori-rrWbY`
 
+## Thesis Debriefing Notes — Status
+
+**File:** `thesis_debriefing_notes.md` (committed, 2,359 lines as of 2026-12-12)
+**Branch:** `claude/gallant-albattani-w0gvdx`
+**Standard format:** citation block → domain context → core algorithm/content table → results tables → architecture comparison vs Sionna RT 2.0 → "What Is Directly Usable" table → thesis positioning paragraph → verdict line
+**Confidence tags:** [Certain] = stated in a source you were given; [Likely] = strong inference
+
+### Completed debriefings (committed)
+
+| Commit | Paper/Repo | Key finding |
+|--------|-----------|-------------|
+| `33b80d3` | **SPARC** (arXiv:2609.06077, Charan et al. 2024) | Per-path post-processing residual calibrator. Linear g(x)=wᵀz+b applied as P_cal=P_RT−g(x). 19 candidate features, nested LOGO-CV. RMSE 18.74→4.74 dB (InF), 23.12→5.39 dB (InH). Theorem 1: material-induced bound ≤18.84 dB for 3-bounce path; observed 23.1 dB → geometry error dominates. Four features recur in both envs: RT predicted power, frequency indicator, TX-RX distance, squared bounce count. |
+| `6cafd1a` | **HoRAMA scene builder code review** (arXiv:2602.12942, Ying et al. 2025) | No public HoRAMA pipeline code. Component review: PLANA3R (lck666666/plana3r, Apache 2.0, NeurIPS 2025 — takes IMAGES not point clouds, mismatch with paper); MASt3R (naver/mast3r, CC BY-NC-SA, two-view only); PTv3 (Pointcept/PointTransformerV3, CC BY-NC, no S3DIS checkpoint public); Qwen3-VL (Apache 2.0). Environment conflicts (PyTorch 2.4.1 vs 2.10+). |
+| `e515b53` | **NYURay calibration paper** (arXiv:2507.22027, Ying et al. 2026, npj Wireless Technology) | **arXiv ID correction: 2507.07698 (wrong, maths paper) → 2507.22027 (correct).** Code NOT public (NYU TOV approval). PL RMSE 3.2/5.8 dB (LOS/NLOS) at 6.75/16.95 GHz. Algorithm 1: alternating minimization (coarse 5×5→fine 7×7→Powell); loss α=0.7, β=0.05. DS underestimated 24.9–38.1 ns (LOS). Rayleigh criterion: h_th_min=5.6 mm at 6.75 GHz → scatter OFF; at 915 MHz h_th_min=41 mm → scatter ACTIVE (key thesis mechanistic justification for ON-scatter best method). |
+
+### Key arXiv ID correction (permanent note)
+- **arXiv:2507.22027** = NYURay calibration paper (Ying et al., npj Wireless Technology 2026) — CORRECT
+- **arXiv:2507.07698** = "Hyperbolic Structure of the Equilateral Pentagon" (Richter-Gebert, maths paper) — WRONG, never cite this for NYURay
+
+### Next debriefing candidates
+- Continue reading papers and writing standard-format debriefings to `thesis_debriefing_notes.md`
+- Each debriefing must end with a verdict (Tier-1/2/3) and a thesis positioning paragraph
+
+---
+
 ## HF Scene Builder (2695 + 3602 MHz)
 
 **File: `sionna019_2695mhz_scene_builder.ipynb`** (committed 2026-08-15, NOT yet run on your machine)
