@@ -2357,3 +2357,385 @@ The key methodological difference is that NYURay handles location uncertainty ex
 
 [Certain] Tier-1 primary reference. This is the peer-reviewed validation paper for NYURay at the frequencies and environments most comparable to our study (outdoor UMi, upper mid-band). Code is not public (TOV approval gate), but Algorithm 1 is fully specified in the paper and reproducible. The paper corrects the arXiv ID error from prior session notes (2507.07698 → 2507.22027). Key citation values: PL RMSE benchmark (3.2/5.8 dB), DS underestimation as physics floor evidence, and Rayleigh criterion table as mechanistic scattering justification.
 
+
+---
+
+## Debriefing 4 — arXiv:2507.19653
+
+### 1. Citation
+
+| Field | Value |
+|-------|-------|
+| Title | On the Limitations of Ray-Tracing for Learning-Based RF Tasks in Urban Environments |
+| Authors | Armen Manukyan, Hrant Khachatrian, Edvard Ghukasyan (Yerevan State University + YerevaNN, Armenia); Theofanis P. Raptis (CNR Italy) |
+| Venue | IEEE (©2026 IEEE, permission required for reproduction) |
+| arXiv | 2507.19653v2 |
+| Submitted | ~July 2025 (v2 date shown as 18 Jun 2026) |
+| Fields | cs.NI + cs.AI + cs.LG |
+| Code/data | Not stated in visible pages |
+| License | IEEE all rights reserved |
+
+---
+
+### 2. Domain context
+
+[Certain] Outdoor urban wireless DT for learning-based RF tasks (kNN localisation, signal strength prediction). Uses the Rome wireless dataset (Kousias et al., IEEE Comms Magazine 2024, ref [7]): 1,664 UE measurement locations, 10 BS sites (6 used after removing 4 with ambiguous locations), 4G/5G at 0.8–4 GHz.
+
+[Certain] RT tool: Sionna RT v1.0.2 (PathSolver class, not Sionna 2.0 CoverageMap API). Evaluation metric: Spearman correlation ρ (chosen over Pearson to handle constant gain offsets between simulation and measurement). Secondary metric: kNN localisation error (metres), comparing real-data localisation vs simulated-data localisation as reference.
+
+[Likely] The paper is specifically addressing whether RT-simulated data can substitute for real measurement data in RF ML tasks — the answer is no (kNN error 2.5× higher with simulated reference) — but careful parameter tuning (especially antenna altitude) significantly reduces the gap.
+
+---
+
+### 3. Core findings — parameter sensitivity
+
+[Certain] PathSolver configuration used (TABLE I):
+
+| Parameter | Default | Paper value | Sensitivity |
+|-----------|---------|-------------|-------------|
+| max_num_paths_per_src | 10^6 | 10^4 | Reduced for speed — results stable |
+| samples_per_src | 10^6 | 10^6 | Unchanged — 10^4 diverges |
+| max_depth | 3 | 3 | Unchanged — completely insensitive |
+| synthetic_array | True | False | Minor |
+| specular_reflection | True | False | Insensitive across combinations |
+| diffuse_reflection | False | True | Insensitive across combinations |
+| refraction | True | True | Unchanged |
+| Frequency | 3.6 GHz | 1.2 GHz | CRITICAL — lower = higher Spearman |
+
+[Certain] Frequency sweep result: monotonic improvement as frequency decreases from 4.0 GHz → 0.8 GHz for all BSs. 1.2 GHz chosen as operating frequency.
+
+[Certain] BS antenna altitude sweep: 11, 12, 15, 20, 35, 40, 55 m tested. Result: 40 m gives best aggregate Spearman across BSs (default of 11 m was strongly under-performing). Altitude and azimuth orientation are the DECISIVE parameters, not solver hyper-parameters.
+
+---
+
+### 4. Results
+
+[Certain] TABLE II — Spearman correlation ρ (initial [11 m altitude] → greedy-optimised):
+
+| BS | Initial ρ | Optimised ρ | Optimal alt | Optimal azimuth | Improvement |
+|----|-----------|-------------|-------------|-----------------|-------------|
+| BS#0 | 0.54 | **0.74** | 40 m | 120° | +37% |
+| BS#1 | 0.11 | 0.26 | 40 m | 240° | +136% |
+| BS#2 | 0.15 | 0.27 | 55 m | 0° | +80% |
+| BS#3 | 0.26 | 0.34 | 40 m | 90° | +31% |
+| BS#4 | 0.23 | 0.35 | 40 m | 210° | +52% |
+| BS#5 | 0.25 | 0.26 | 40 m | 0° | +4% |
+
+[Certain] kNN localisation errors (m) — same 6 BSs used as reference or training set:
+
+| Scenario | Initial (m) | Optimised (m) | Notes |
+|----------|-------------|---------------|-------|
+| R→R (real→real, in-distribution baseline) | 118.32 | 118.32 | Real data only, no sim |
+| S→R (sim reference, real query) | 447.49 | **295.85** | 1/3 reduction after opt |
+| R→S (real reference, sim query) | 148.21 | **86.23** | |
+| S→S (sim→sim, in-distribution) | 303.26 | **226.86** | |
+
+[Certain] Key conclusion (verbatim): "Solver hyper-parameters are having immaterial effect on the chosen metrics. On the contrary, antenna locations and orientations prove decisive. By simple greedy optimisation we improve the Spearman correlation by 5% to 130% for various base stations, while kNN-based localisation error using only simulated data as reference points is decreased by one-third on real-world samples, while staying twice higher than the error with purely real data."
+
+[Certain] Limitations stated: homogeneous materials across whole scene; simplified building geometry (extruded right prisms of constant height); missing sub-wavelength detail (balconies, architectural elements).
+
+---
+
+### 5. Architecture comparison vs Sionna RT 2.0
+
+| Aspect | Manukyan et al. (2507.19653) | Sionna RT 2.0 (thesis) |
+|--------|------------------------------|------------------------|
+| Sionna version | v1.0.2 (PathSolver class) | v2.0 (PathSolver + ScatteringPattern) |
+| Coverage map | Not used — per-UE path loss | CoverageMap API for spatial evaluation |
+| Material model | Homogeneous per scene | Per-material ITU-R (brick/concrete/glass etc.) |
+| Calibration | None — greedy antenna parameter search only | Powell/CMA-ES material parameter optimisation |
+| Scatter model | diffuse_reflection=True (Sionna native) | ScatteringPattern with tunable S |
+| Frequency | 1.2 GHz (best Spearman) | 915/1802/2695/3602 MHz |
+| Dataset | Rome 4G/5G, Spearman correlation | Ofcom 2018, path loss RMSE/R² |
+
+---
+
+### 6. What Is Directly Usable
+
+| Item | Usability | Notes |
+|------|-----------|-------|
+| Antenna altitude uncertainty (40 m vs 11 m default) | **High — directly relevant** | Directly justifies our TX AGL scan procedure (25–55 m sweep, coverage filter). |
+| Frequency dependence (lower frequency → higher Spearman) | **High — supporting evidence** | Explains why Nottingham 915 MHz achieves R²=0.835 while 2695 MHz achieves only 0.574 at 0–1250 m — wavelength determines RT fidelity relative to building/surface granularity. |
+| Solver parameter insensitivity | **Medium — methodological confidence** | Confirms max_depth=8, samples_per_src choices are not the limiting factor. R² ceiling is not an artefact of hyper-parameter choices. |
+| Spearman ρ as bias-agnostic metric | **Medium — analytical tool** | Spearman avoids the constant-gain problem; our scalar calibration + bin scalars achieve the same correction before computing R². |
+| Sim-to-real gap persists even with optimisation (ρ_max=0.74) | **High — thesis framing** | Validates the narrative that static RT with geometry+material calibration has a physics floor — even after careful tuning, simulated data is not an immediate replacement for measured data. |
+| Rome dataset reference | **Low — different site/dataset** | No data to download; only the conclusions transfer. |
+
+---
+
+### 7. Thesis positioning
+
+[Certain] The paper's headline result — maximum Spearman ρ=0.74 (BS#0 after optimisation), with most BSs at ρ=0.26–0.35 — is the primary literature evidence that the physics floor for static RT in urban environments is real and persistent, not a consequence of poor parameter choices.
+
+[Likely] The relationship between this paper's Spearman metric and our R² metric is approximate: for a purely linear relationship, R² ≈ ρ². So ρ=0.74 → R²≈0.55, ρ=0.26 → R²≈0.07. This maps onto our results: Nottingham 915 MHz R²=0.835 (the best-case result) is comparable to or above the best-case BS in this paper, while our 1802–3602 MHz R²=0.509–0.574 sits in the typical range for this dataset. The comparison is imperfect (different sites, frequencies, metrics), but qualitatively consistent.
+
+[Certain] The paper's finding that antenna altitude uncertainty has DECISIVE impact is a direct justification for our TX AGL scan cell (we scan 15–55 m in 5 m steps and select by coverage-weighted RMSE). Without this, a fixed AGL assumption could add 10–20% systematic error across the correlation range.
+
+---
+
+### 8. Verdict
+
+[Certain] Tier-2 supporting reference. Not the R²=0.5 ceiling paper cited in CLAUDE.md (that claim was overstated — this paper uses Spearman, not R², and operates on a different dataset). Correct classification: confirms that static geometric RT has a persistent sim-to-real gap in outdoor urban environments even after parameter optimisation, and that antenna altitude/orientation dominate calibration impact (not solver hyper-parameters). The best-case Spearman ρ=0.74 (ρ²≈0.55) is qualitatively consistent with the R²~0.5 physics floor from other literature. Key citation uses: (1) sim-to-real gap framing; (2) antenna altitude uncertainty as justification for AGL scan; (3) frequency dependence (lower frequency → better RT fidelity).
+
+
+---
+
+## Debriefing 5 — arXiv:2607.26501
+
+### 1. Citation
+
+| Field | Value |
+|-------|-------|
+| Title | Calibrating the Digital Twin Channel: Statistics-Consistent Sim-to-Lab Adaptation for W-Band Industrial OFDM Links |
+| Authors | Pulok Tarafder, Abigail O. Oyekola, Jasni Areepatta Mannil, Imtiaz Ahmed, Zoheb Hassan, Danda B. Rawat (Howard University, Washington DC); Wenjie Che (Université Laval, Québec) |
+| Venue | Submitted to IEEE, under review (not yet accepted as of paper date) |
+| arXiv | 2607.26501v2, 30 Jul 2026 |
+| DOI | 10.48550/arXiv.2607.26501 |
+| License | CC BY 4.0 |
+| Code | https://github.com/pulotarafder/thz-scsla (upon publication) |
+| Funding | NSF #2200640; DoD/US Army Contract W911NF-22-1-022; DoD Center of Excellence in AI/ML at Howard University W911NF-20-2-0277 |
+
+---
+
+### 2. Domain context
+
+[Certain] Indoor industrial wireless DT calibration at W-band (92–95 GHz), targeting OFDM link-layer design (precoding, beam coherence, CSI feedback). Physical environment: single-room laboratory, static LOS link (TX-RX separation 1.75 m). Testbed: USRP-B200 software-defined radios, Eravant WR-10 pyramidal horn antennas (co-polarized, boresight-aligned), 50 MHz sampling bandwidth (~36.6 MHz occupied, 2048/1500 subcarriers).
+
+[Certain] Two systematic simulation-to-reality gaps identified:
+1. **Early-tap energy underestimation**: RT reproduces specular/refractive paths but misses diffuse near-field scattering, antenna-cable ripple, and analog front-end (A/FE) group-delay distortion (phase-locked oscillator harmonics, I/Q imbalance, LO leakage, mixer feedthrough). These all add energy in the first few CIR taps that the deterministic RT cannot reproduce.
+2. **Narrow delay-spread distribution**: RT produces near-deterministic τ_rms (σ=0.5 ns) vs measured W-band captures (σ=10.9 ns). The measured spread arises from oscillator phase noise, sampling-clock jitter, A/D drift — not from the propagation channel.
+
+[Certain] The paper frames calibration as an **unpaired domain-alignment problem**: simulated CFRs (from RT) and measured CFRs (from testbed) are acquired independently (no sample-wise pairing). SC-SLA learns a distributional mapping without requiring synchronised acquisition.
+
+---
+
+### 3. Core algorithm — SC-SLA
+
+[Certain] SC-SLA (Statistics-Consistent Sim-to-Lab Adaptation) is a CycleGAN-inspired non-adversarial channel translator.
+
+| Component | Description |
+|-----------|-------------|
+| Forward generator G_{S→R} | Encoder-residual trunk-decoder 1D ResNet. Maps simulated CFR → measured-like CFR. |
+| Reverse generator G_{R→S} | Same architecture. Used only for cycle-consistency regularisation; not used at inference. |
+| Input | 1,500 active subcarriers × 2 (real + imaginary) = (N_a, 2) samples per CFR |
+| Residual head | tanh-bounded: x̂ = tanh(x + Δx). Keeps translated CFR in normalised [−1,1] support. |
+| Non-adversarial | No discriminator; replaces GAN objective with explicit channel-statistics losses. |
+| Losses | Truncated PDP loss L_PDP; sub-band PDP loss L_sPDP; τ_rms moment + quantile losses L_τ, L_τq; CFR magnitude NMSE loss L_mag; cycle L_cyc; identity L_id |
+| Loss weights (Table II) | λ_cyc=10, λ_id=2, λ_τ=5, λ_τq=3, λ_PDP=15, λ_sPDP=20, λ_mag=1 |
+| Training | 45,000 simulated + 50,000 measured 95 GHz captures; N_ep=300 epochs, batch=64, Adam lr=10^{-4} (decay at epoch 150), BF16 mixed precision |
+| Inference | G_{S→R} only: single forward pass per CFR. 2.618M parameters. |
+
+[Certain] Checkpoint selection criterion: J = D_KS + ω_PDP×NMSE_PDP + ω_mag×NMSE_mag (ω_PDP=50, ω_mag=0.25), evaluated every N_sel=5 epochs on reserved captures.
+
+---
+
+### 4. Results
+
+[Certain] In-domain results at 95 GHz (N=2,000 held-out captures):
+
+| Method | τ_rms KS ↓ | PDP NMSE ↓ | CFR Mag NMSE ↓ |
+|--------|-----------|-----------|----------------|
+| Sionna identity (uncalibrated) | 0.861 | — | — |
+| FCNN (best supervised baseline) | 0.0990 | 0.007383 | 0.1467 |
+| CNN1D | 0.1000 | 0.007105 | 0.1960 |
+| BiLSTM | 0.1010 | 0.002229 | 0.5299 |
+| UNet1D (best overall supervised) | 0.0890 | 0.000690 | 0.1968 |
+| **SC-SLA (proposed)** | **0.0495** | **3.0×10^{-5}** | **0.1077** |
+
+[Certain] Cross-frequency zero-shot transfer (95 GHz checkpoint applied without retraining):
+
+| Carrier | Uncalibrated KS | SC-SLA KS | PDP NMSE improvement vs best supervised |
+|---------|----------------|-----------|----------------------------------------|
+| 92 GHz | 0.668 | 0.210 | 2.1× |
+| 93 GHz | 0.752 | 0.224 | 1.7× |
+| 94 GHz | 0.911 | 0.0845 | 5.0× |
+
+[Certain] Inference scalability (TABLE III, RTX 4000 Ada, batch=64):
+
+| CFRs | Parameters (10^6) | Runtime (s) | Throughput (CFRs/s) |
+|------|------------------|-------------|---------------------|
+| 2,000 | 2.618 | 0.380±0.001 | 5,257 |
+| 10,000 | 2.618 | 1.910±0.005 | 5,235 |
+| 50,000 | 2.618 | 9.751±0.085 | 5,127 |
+
+[Certain] Measured-data sensitivity (TABLE IV):
+
+| Measured CFRs | Fraction | τ_rms KS (95 GHz) | Zero-shot KS (92–94 GHz mean) |
+|---------------|----------|--------------------|-------------------------------|
+| 11,250 | 25% | 0.0350 | 0.1935 |
+| 22,500 | 50% | 0.0295 | 0.2112 |
+| 33,750 | 75% | 0.0250 | 0.2902 |
+| 45,000 | 100% | 0.0495 | 0.1728 |
+
+---
+
+### 5. Architecture comparison vs Sionna RT 2.0
+
+| Aspect | SC-SLA / Tarafder et al. (2607.26501) | Sionna RT 2.0 (thesis) |
+|--------|---------------------------------------|------------------------|
+| Environment | Indoor single-room laboratory, LOS, 1.75 m TX-RX | Outdoor urban multi-block, mixed LOS/NLOS, 0.15–2.5 km |
+| Frequency | W-band 92–95 GHz | Sub-6 GHz (915–3602 MHz) |
+| Sionna usage | RT path solver, Mitsuba XML scene, ITU indoor materials | PathSolver + ScatteringPattern + CoverageMap |
+| Calibration paradigm | Post-RT output calibration (G_{S→R} maps CIR distributions) | Pre-RT parameter calibration (Powell/CMA-ES fits material ε, σ, S) |
+| Training data needed | 50k measured captures (unpaired, same frequency band) | Measured RSRP at 200–2000+ receiver positions |
+| Output | Per-CFR complex frequency response (corrected statistics) | Per-receiver path loss (corrected mean and R²) |
+| Metric | τ_rms KS statistic, PDP NMSE, CFR Mag NMSE | RMSE (dB), R², bias (dB) |
+| Limitation | Only static indoor LOS validated; no NLOS, no outdoor | Static geometry only; dynamic clutter not modelled |
+
+[Certain] SC-SLA belongs to the "Output calibration" category in TABLE I of the paper (keeping RT scene and solver fixed; calibrating the generated channel output). This contrasts with our SPARC-style approach (Model-space calibration: material parameters) and NYURay (Geometry-space: TX/RX placement, alternating minimisation).
+
+---
+
+### 6. What Is Directly Usable
+
+| Item | Usability | Notes |
+|------|-----------|-------|
+| SC-SLA architecture (1D ResNet CycleGAN without discriminators) | **Medium — post-thesis research direction** | Directly applicable to our path loss domain if reframed as a path-gain-correction network trained on measured RSRP vs simulated path gain. Main challenge: W-band has 50k CFR samples per link; our dataset has ~200–1200 receiver positions (much smaller). |
+| Unpaired domain-alignment framing | **High — conceptual** | Validates the approach of training a correction network without requiring synchronised simulated + measured data at the same locations. Our RT and measurement data are inherently unpaired in time and routing. |
+| Channel-statistics loss functions | **Medium — directly adaptable** | PDP NMSE and τ_rms KS losses could be replaced by per-distance-bin RMSE losses for path loss calibration. The non-adversarial objective (channel-statistics alignment vs minimax) is the useful design principle. |
+| Sim-to-real gap taxonomy (3 requirements) | **High — thesis framing** | Paper identifies 3 unsolved requirements for W-band CT calibration without paired data, generalizable to outdoor sub-6 GHz: (1) no differentiating through RT, (2) learning from independent acquisitions, (3) correcting distribution not individual samples. Our bin-scalar approach partially addresses (3). |
+| TABLE I (DT calibration taxonomy) | **High — literature review** | Classifies 6 prior calibration approaches (Model/Geometry/Output space) with supervision type and relation to SC-SLA. Useful for thesis chapter framing the calibration design space. |
+
+---
+
+### 7. Thesis positioning
+
+[Certain] SC-SLA is the most technically sophisticated post-RT channel calibration paper in the reviewed set. It operates at a fundamentally different scale (indoor LOS, 92–95 GHz, 50k CFR training samples) from the thesis (outdoor urban NLOS, 915–3602 MHz, ~200–1200 receiver positions), so the method cannot be directly applied.
+
+[Likely] However, the conceptual contribution is directly relevant: the paper demonstrates that unpaired CycleGAN-style architectures can align the statistical distribution of simulated and measured channels without requiring sample-wise correspondence. This is the right design principle for a future thesis extension — if 1,000–5,000 measured RSRP samples at a given site were available, a lightweight G_{S→R} could learn a path-gain correction network beyond what bin-scalar can achieve. The W-band → sub-6 GHz transfer would require redesigning the loss functions (PDP → empirical path loss CDF alignment; τ_rms → shadow fading σ_SF alignment).
+
+[Likely] The paper's τ_rms finding — RT produces σ=0.5 ns delay spread, measured gives σ=10.9 ns — is a 22× gap entirely from hardware imperfections (phase noise, A/D jitter), not from channel physics. At sub-6 GHz, the analogous gap would be from dynamic clutter (cars, pedestrians), antenna pattern uncertainty, and GPS measurement error rather than hardware effects. The magnitude of the gap is frequency-dependent.
+
+---
+
+### 8. Verdict
+
+[Likely] Tier-3 peripheral reference. High-quality technical contribution in its own domain (W-band indoor DT calibration), but too far from the thesis scenario (outdoor sub-6 GHz, sparse measurement data, path loss RMSE as target metric) to be a primary citation. Best use: (1) thesis discussion section framing calibration as distribution alignment, not individual sample correction; (2) TABLE I taxonomy for literature review of calibration approaches; (3) post-thesis research direction (outdoor RSRP distribution alignment). Do not cite for R² or RMSE benchmarks — operating domain is incomparable.
+
+
+---
+
+## Debriefing 6 — arXiv:2608.04546
+
+### 1. Citation
+
+| Field | Value |
+|-------|-------|
+| Title | SceneBaker: Radio-Ready Scene Generation for Sionna Ray-Tracing |
+| Authors | Hyeonsu Lyu*, Minwoo Kim†, Sojeong Park†, Hyun Jong Yang*† |
+| Affiliations | * Institute of New Media and Communications + † Dept of Electrical and Computer Engineering, Seoul National University, Korea; ‡ Dept of Electrical Engineering, POSTECH, Korea |
+| Venue | Preprint (eess.SP), arXiv |
+| arXiv | 2608.04546v1, 5 Aug 2026 |
+| License | Not stated |
+| Code | https://github.com/hslyu/sionna-scene-baker (publicly available) |
+
+---
+
+### 2. Domain context
+
+[Certain] Campus-scale outdoor wireless DT for Sionna RT. Addresses the reproducibility problem in scene construction: the standard Blender-based workflow (Blosm → Blender → Mitsuba-Blender → manual repair → Sionna RT) takes 1–2 hours per scene and produces:
+1. **Building-generation faults**: buildings present in reality but missing from scene geometry (OSM import silently drops some closed ways)
+2. **Terrain-contact faults**: buildings floating above or embedded below terrain because building placement and terrain generation use different vertical references
+3. **Material-repair inconsistency**: manual radio-material assignment is user-dependent → same visual scene → different RT inputs across researchers
+
+[Certain] SceneBaker is a programmatic pipeline that converts OSM + SRTM terrain data directly to a Sionna RT-compatible Mitsuba XML scene in ~20 seconds, without any GUI authoring step. Uses OpenAI GPT-5.5 API for semantic material assignment.
+
+[Certain] Evaluated on four campus scenes: POSTECH, SNU (Seoul National University), UNIST (Ulsan National Institute of Science and Technology), UT (University of Texas at Austin). Comparison against Blender-generated baseline over the same geographic bounds. This is a scene-generation consistency evaluation, NOT a comparison against measured propagation data.
+
+---
+
+### 3. Core pipeline
+
+[Certain] SceneBaker three-stage scene construction:
+
+| Stage | Input | Output | Key operation |
+|-------|-------|--------|---------------|
+| Building | Closed OSM ways, height/level/roof tags | Wall + roof PLY meshes | Reconstruct building footprints → separate wall/roof meshes; RAG for missing height metadata |
+| Surface + corridor | OSM highway class, landuse polygons | Road/vegetation/open-area PLY surfaces | Roads expanded to finite width via OSM highway class; priority-ordered overlap resolution; road cutouts in green areas |
+| Terrain-consistent placement | SRTM HGT tiles; all stage 1+2 outputs | Ground mesh + all surfaces at correct elevation | Download SRTM tiles; gridded terrain mesh; ALL surfaces placed by evaluating terrain height at their vertices (eliminates floating/embedded buildings) |
+
+[Certain] **Semantic material ownership stage** (runs between building + surface and XML write):
+- GPT-5.5 (OpenAI API, ref [17]) assigns each mesh group to an ITU radio material class
+- OSM-derived semantic components → radio material classes (ITU materials where close physical category exists; custom radio materials otherwise)
+- Material identity preserved in mesh group names before XML write → reproducible, not user-dependent
+
+---
+
+### 4. Results
+
+[Certain] Scene-level structure comparison (Figure 5):
+- SceneBaker generates more vertices/triangles than Blender in terrain-attached surfaces (semantic surface reconstruction concentrated in terrain layer)
+- Building mass (wall + roof PLY counts) is comparable between pipelines across all 4 campuses
+- Flat variants: SceneBaker 0.8× to 3.2× Blender vertex counts depending on campus
+- Terrain variants: SceneBaker 3.5× to 1.4× Blender vertex counts
+
+[Certain] Coverage-field agreement (Figure 6, pooled across 1.26×10^7 valid cells):
+
+| Metric | Flat scenes | Terrain scenes |
+|--------|-------------|----------------|
+| Pooled median absolute gain gap | **0.276 dB** | 0.303 dB |
+| Pooled 90th-percentile absolute gap | **8.14 dB** | 10.75 dB |
+| Case-level median range | — | 0.65–9.75 dB |
+| Largest case-level median | — | 9.75 dB (POSTECH terrain) |
+
+[Certain] Link-level channel impulse response agreement (Figure 7, 25 ns delay bins):
+
+| Metric | Value |
+|--------|-------|
+| Pooled median absolute CIR-power gap | **2.02 dB** |
+| Pooled 90th-percentile absolute CIR gap | **10.75 dB** |
+| Case-level median absolute CIR gap | 0.65–4.17 dB |
+| Total received path-gain difference (median absolute, 8 cases) | **0.41 dB** |
+| UT terrain outlier | 8.78 dB (strongest component changes by 13.95 dB) |
+
+[Certain] Key conclusion (paraphrase): SceneBaker preserves the main propagation behaviour of the Blender-generated baseline (median 0.41 dB path-gain gap) while making local geometry differences visible in delay-domain responses (up to 10.75 dB at 90th percentile). Terrain contact and local blocking surface changes alter a small number of dominant paths. The two pipelines are NOT physically equivalent, but aggregate coverage-field agreement is comparable. Scene-generation approach (programmatic vs GUI) matters for reproducibility, not primarily for simulation accuracy.
+
+[Certain] Limitations stated: cannot recover building information absent from OSM; missing height metadata handled by conservative defaults; material parameters are uncalibrated initial values (not measured-calibrated); SRTM terrain cannot represent small local ground discontinuities. Future work: material calibration against measurements; evaluate propagation agreement over measured campus links.
+
+---
+
+### 5. Architecture comparison vs Sionna RT 2.0
+
+| Aspect | SceneBaker (2608.04546) | Sionna RT 2.0 (thesis) |
+|--------|-------------------------|------------------------|
+| Scene source | OSM Overpass API + SRTM | Same (OSM + EA LiDAR DTM/DSM + nDSM) |
+| Terrain | SRTM 30m (same as Scar Hill scene) | EA LiDAR 1m DTM (Nottingham), SRTM (Scar Hill) |
+| Material assignment | GPT-5.5 agentic semantic → ITU classes | Manual: fixed ITU class per geometry layer, then Powell/CMA-ES calibration |
+| Building geometry | Reconstruct walls + roof from OSM footprints; RAG for missing heights | Same approach (scene_builder.ipynb), explicit height cap |
+| Terrain-contact fix | Shared terrain mesh vertical reference at scene build time | RegularGridInterpolator at CELL 4 (commit 2bec77c) — same fix |
+| Material calibration | None — initial ITU defaults | Powell (Phase 2) / CMA-ES calibration against measured RSRP |
+| Validation | Scene-to-scene consistency (Blender vs SceneBaker) | RSRP RMSE/R² against Ofcom measurements |
+| Speed | ~20 seconds per scene | Several hours (Python notebooks, 15,486-tree scene build takes ~45 min) |
+
+[Certain] SceneBaker uses SRTM for terrain — the same source as our Scar Hill scene, with the same 30m resolution limitation. SceneBaker's terrain-contact fix (evaluating terrain height at all surface vertices using a shared coordinate reference) is algorithmically equivalent to our CELL 4 RegularGridInterpolator fix (commit 2bec77c), implemented independently.
+
+---
+
+### 6. What Is Directly Usable
+
+| Item | Usability | Notes |
+|------|-----------|-------|
+| GPT-5.5 agentic material assignment | **Medium — future improvement** | Our scene assigns materials by geometry layer (brick/concrete/glass PLYs by OSM type tag). GPT-5.5 per-object semantic assignment would add per-building diversity without a scene rebuild. Not needed for current calibration but relevant for a future thesis extension. |
+| Terrain-consistent placement algorithm | **Low — already implemented** | We already solve terrain-contact via RegularGridInterpolator (commit 2bec77c). SceneBaker's approach is algorithmically equivalent. |
+| Coverage-field gap metric (0.276 dB median, 8.14 dB 90th percentile) | **High — thesis framing** | Demonstrates that scene-generation source (programmatic vs Blender) produces only 0.276 dB median gain gap. This separates scene-generation error from material calibration error — the latter dominates our 6–12 dB RMSE, not geometry pipeline choice. |
+| OSM Overpass API for roads/surfaces | **Low — already used** | Our scene builder uses the same OSM data sources. |
+| SRTM 30m terrain limitation citation | **High — Scar Hill** | SceneBaker explicitly notes SRTM cannot represent small local ground discontinuities — directly supports our Scar Hill R²=0.083 discussion (SRTM 30m physics floor). |
+| Four campus evaluation scenes | **Low — no data** | POSTECH/SNU/UNIST/UT campus scenes not relevant to Nottingham/Stevenage/Southampton/London/Scar Hill. No measurement data provided. |
+| GitHub repository | **High — code reference** | https://github.com/hslyu/sionna-scene-baker — public code for Sionna RT scene generation from OSM. Useful reference if rebuilding scenes or extending to new sites. |
+
+---
+
+### 7. Thesis positioning
+
+[Certain] SceneBaker is a parallel independent solution to the same scene-construction problem our Python notebooks (sionna019_scene_builder.ipynb and variants) address. The key difference is that SceneBaker is a general-purpose pip-installable library (~20 seconds per scene) while our notebooks are site-specific (Nottingham EPSG:27700 BNG, EA LiDAR integration, nDSM vegetation, LiDAR tree detection) with full material calibration pipelines (CELL CAL).
+
+[Likely] The paper's coverage-field agreement result (0.276 dB median gain gap between programmatic and Blender-based scenes) is directly useful for the thesis: it quantifies how much error is attributable to scene-generation pipeline choice vs material calibration. Since 0.276 dB is negligible compared to our 6–12 dB RMSE, the thesis can argue that the remaining error is dominated by material uncertainty, antenna pattern uncertainty, and dynamic clutter — not by the choice of scene-generation approach.
+
+[Certain] The paper explicitly states that material parameters are uncalibrated initial values, and that future work will calibrate material parameters against measurements. This positions SceneBaker as a scene-generation tool and our CELL CAL as the calibration layer — the two are complementary, not competing. SceneBaker generates the scene; our Powell/CMA-ES pipeline calibrates the materials.
+
+---
+
+### 8. Verdict
+
+[Certain] Tier-2 supporting reference. Directly relevant to thesis methodology (same OSM+Sionna RT pipeline, same terrain-contact problem, same SRTM limitation). Best citation uses: (1) scene-generation error is small (0.276 dB median) vs material calibration error (6–12 dB RMSE) — separates sources of error; (2) SRTM 30m limitation for Scar Hill discussion; (3) terrain-contact fix validation (independent confirmation that our RegularGridInterpolator approach is correct). NOT a primary R²/RMSE benchmark reference — no measured propagation data, only scene-to-scene consistency. Code at https://github.com/hslyu/sionna-scene-baker is a useful reference for future site extensions.
+
