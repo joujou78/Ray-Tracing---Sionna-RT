@@ -2744,7 +2744,7 @@ The key methodological difference is that NYURay handles location uncertainty ex
 
 ### 9. Code Review Addendum (github.com/hslyu/sionna-scene-baker, 2026-12-12)
 
-Source files reviewed: `src/materials.py`, `src/terrain.py`, `src/geometry.py`, `docs/usage.md`, `requirements.txt`.
+Source files reviewed (all 7 source files + docs + requirements): `src/materials.py`, `src/terrain.py`, `src/geometry.py`, `src/osm_reader.py`, `src/mitsuba_xml.py`, `src/cli.py`, `src/overpass.py`, `src/scene_utils.py`, `build_sionna_scene.py`, `docs/usage.md`, `requirements.txt`.
 
 #### 9.1 GPT-5.5 material assignment — paper claim vs actual code
 
@@ -2761,10 +2761,12 @@ def material_for_mesh(mesh_name: str) -> str:
     return "ground"
 ```
 
-[Likely] Three possible explanations: (a) the GPT-5.5 component is an optional/planned extension not yet released; (b) it was removed before the public code release; (c) the paper overstated the implementation. No other source file in the public repo (osm_reader.py, mitsuba_xml.py, cli.py) appears to contain LLM calls based on the directory listing. The thesis debriefing's architecture comparison table row "GPT-5.5 agentic semantic → ITU classes" should be treated as [Likely] until confirmed by authors.
+[Certain] All 7 source files have been fully reviewed — `osm_reader.py`, `mitsuba_xml.py`, `cli.py`, `overpass.py`, `scene_utils.py`, `build_sionna_scene.py`, and `geometry.py` (1,378 lines). **No LLM or OpenAI API call exists anywhere in the public codebase.** `mitsuba_xml.py` confirms `material_for_mesh()` is the sole material assignment path — it is called directly in `write_scene_xml()` with no LLM intermediary. `requirements.txt` lists only `numpy`, `requests`, `mapbox-earcut`, `shapely` — no `openai`, `anthropic`, or any LLM client package.
+
+[Likely] Three possible explanations: (a) the GPT-5.5 component is a planned but unreleased extension; (b) it was removed before the code was made public; (c) the paper overstated the implementation. The public code review is unambiguous — GPT-5.5 is not present. The thesis should cite this as a paper-to-code discrepancy.
 
 **Correction to Section 5 (Architecture Comparison), row "Material assignment":**
-- Paper claim: GPT-5.5 agentic semantic → ITU classes [Likely]
+- Paper claim: GPT-5.5 agentic semantic → ITU classes [Likely — not in public code]
 - Public code: Rule-based string matching on mesh name (`material_for_mesh()`) [Certain]
 
 #### 9.2 Default material parameters
@@ -2811,7 +2813,21 @@ Comparison with our approach:
 
 #### 9.4 Vegetation geometry
 
-[Certain] SceneBaker renders vegetation as **solid 0.5 m deep box volumes** (closed walls on all sides) via `add_vegetation_polygon()` in `geometry.py`. This is distinct from our horizontal disc approach (flat circular PLYs at canopy top, 20 m spacing). SceneBaker's solid volumes provide more surface interactions per ray but do not approximate volumetric attenuation any better than our discs — both are surface-only representations. The 0.5 m depth means rays passing vertically through vegetation hit two surfaces (top + bottom) while horizontal rays hit side walls.
+[Certain] SceneBaker renders vegetation as **thin extruded slabs** via `add_vegetation_polygon()` in `geometry.py` (fully reviewed, lines 626–694). The function creates: (1) a **top face** triangulated from the OSM polygon footprint at `z + height`; (2) **vertical side walls** (`add_wall_ring`) from `z` to `z + height`; no bottom face. With the default `vegetation_height = 0.5 m` this is a 0.5 m tall slab open at the bottom. For terrain-draped mode (`add_draped_vegetation_polygon`) the top face is subdivided to follow ground contours.
+
+Three separate vegetation mesh layers exist in `mitsuba_xml.py`: `forest` (`landuse=forest` / `natural=wood`), `vegetation` (`natural=tree/tree_row/shrubbery/heath/grassland/scrub`), `areas_park` (`leisure=park/garden`). Road corridor cutouts are punched as polygon holes from all vegetation layers.
+
+Comparison with our approach:
+
+| Feature | SceneBaker geometry.py | Our scene builder |
+|---------|------------------------|-------------------|
+| Primitive | Extruded slab (top face + side walls, h=0.5m) | Horizontal disc (flat circular PLY at canopy top) |
+| Canopy height | 0.5 m above ground level | nDSM-derived actual canopy height |
+| Spacing | OSM polygon boundary — one mesh per polygon | 20 m grid within each polygon (VEG_DISC_SPACING_M) |
+| Individual trees | `natural=tree` → vegetation mesh | LiDAR peak detection (5m min spacing, 3–30m height) |
+| Layer count | 1 (single slab per polygon) | 1 disc per grid point (HF scene: 3 stacked discs) |
+
+[Certain] Both are surface-only representations — neither provides volumetric attenuation. SceneBaker's 0.5 m extruded slab gives one surface interaction for near-vertical rays (top face) and one for horizontal rays (side wall). Our discs give one surface interaction per disc for near-vertical rays. Neither approximates the cumulative per-meter attenuation of ITU-R P.833 without post-processing.
 
 #### 9.5 Dependencies
 
