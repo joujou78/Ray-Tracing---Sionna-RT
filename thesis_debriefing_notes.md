@@ -2152,3 +2152,208 @@ Running the full pipeline in a single environment is not straightforward — sep
 
 For this thesis: cite HoRAMA's pipeline description and results as a reference for automated 3D scene reconstruction; do not attempt to replicate it. The 0.10 dB combined RMSE gap between HoRAMA (automated) and manual model remains the key citation figure.
 
+
+---
+
+## Paper: NYURay Site-Specific Location Calibration (arXiv:2507.22027)
+
+**Citation:** Ying, M., Shakya, D., Ma, P., Qian, G., & Rappaport, T. S. (2026). Site-specific location calibration and validation of ray-tracing simulator NYURay at upper mid-band frequencies. *npj Wireless Technology*, 2(1), art. no. 8. https://doi.org/10.1038/s44459-025-00014-x. arXiv:2507.22027v3 [eess.SP]. CC BY-NC-ND 4.0.
+
+**Note on arXiv ID:** Correct ID is 2507.22027. ID 2507.07698 is an unrelated maths paper. All previous session references to "arXiv:2507.07698 (J1 NYURay calibration)" should be updated to 2507.22027.
+
+**Code availability [Certain, verbatim from page 16]:** "The code for this study is not publicly available but might be made available, conditioned upon approval of the NYU Technology Opportunities and Ventures (TOV) office."
+
+**Data availability [Certain]:** Raw channel measurement data at 6.75 and 16.95 GHz can be obtained through the NYU WIRELESS industry affiliate program.
+
+---
+
+### 1. NYURay architecture [Certain]
+
+| Component | Detail |
+|-----------|--------|
+| Language | Python (builds on a C++ codebase foundation) |
+| Compute backend | TensorFlow 2.15.1 (optimized tensor ops + GPU) |
+| Hardware | NVIDIA RTX 4090 (24 GB VRAM) + AMD Ryzen Threadripper PRO 7975WX 32-core CPU |
+| Ray count | 1 × 10⁶ rays per TX location (Fibonacci lattice) |
+| Simulation time | 2–3 seconds per T-R pair for detailed UMi environment |
+| Max depth | 5 reflections |
+| Mechanisms | Reflection (hybrid SBR + imaging, Fresnel), Penetration/Transmission (Fresnel, boundary), Diffraction (UTD), Scattering (Lambertian — **DISABLED** in this study) |
+| Scattering | Disabled: Rayleigh criterion at 6.75/16.95 GHz → h_th_min = λ/8 ≈ 5.6/2.2 mm ≫ h_rms (surfaces electrically smooth) |
+| Penetration | Disabled: insufficient detailed building structure info and substantial penetration loss in outdoor UMi |
+| Field formula | E_p(r_R) = (λ/4π) · e^{-jkd_p}/d_p · F_R · T_p · F_T · E_0 (Eq. 1); total via coherent summation (Eq. 2) |
+| GUI | Interactive GUI for direct measurement vs simulation comparison (NYU standardized point-data format) |
+| Format | Mitsuba XML input (same as our scene.xml) |
+
+---
+
+### 2. Scene construction pipeline (4 stages) [Certain]
+
+| Stage | Action | Tools/parameters |
+|-------|--------|-----------------|
+| Stage 1 | OSM import | BLOSM addon (github.com/vvoovv/blosm) for Blender; provides building outlines, typical heights, ground reference coordinates. Missing: detailed structural info for precise RT. |
+| Stage 2 | Ground-truth refinement | Bosch DLR165 laser rangefinder (±1/16" = 1.5 mm); iPhone 16 Pro LiDAR (256×192 px, 10 m range) for smaller objects. Buildings verified from multiple vantage points. Manual object creation documented with photos. |
+| Stage 3 | Material assignment | ITU-R P.2040-3 "Discussion", Table 3 — frequency-specific permittivity/conductivity at 6.75 and 16.95 GHz. |
+| Stage 4 | Mitsuba XML export + validation | <10 cm RMS for building dimensions; <5 cm for object placement. Model covers ~1.2×1.7 km, Downtown Brooklyn NYU campus area. |
+
+**Scene objects modeled:** Marble pillars, lamp posts, traffic signs, fire hydrants, trash bins, benches, transformers, concrete pillars, trees, foliage, street furniture.
+
+---
+
+### 3. T-R Location Calibration — Complete Algorithm [Certain]
+
+**Problem:** GPS positioning error 5–10 m in dense urban canyons. Per-link calibration: optimise TX and RX positions independently by minimizing PDP discrepancy.
+
+**Loss function (Eq. 18):**
+L = α · (L_peak + L_unmatched) + (1 − α) · L_shape + β · L_distance, α = 0.7, β = 0.05
+
+| Component | Formula | Purpose |
+|-----------|---------|---------|
+| L_peak (Eq. 15) | (1/N_matched) Σᵢ min{wᵢ·(\|τ_sim,i − τ_meas,i\|/T_norm + \|P'_sim,i − P'_meas,i\|)} | Peak temporal + power matching; wᵢ = exp(−τ_sim,i/T_ref), T_ref=500 ns, T_norm=100 ns |
+| L_unmatched (Eq. 16) | w_unmatched · \|N_sim − N_meas\| / max(N_sim, N_meas) | Peak count mismatch; w_unmatched=0.5 |
+| L_shape (Eq. 17) | (1/\|R\|) Σ_{τ∈R} (P_sim,dB(τ) − P_meas,dB(τ))² | PDP envelope MSE across delay bins R exceeding significance threshold |
+| L_distance | (‖Δp_TX‖² + ‖Δp_RX‖²) / d²_max | Regularization; prevents overfitting to measurement noise |
+
+**Constraints:** d_max = 10 m (GPS uncertainty bound), Δz_TX = Δz_RX = 0 (heights fixed by laser rangefinder → pure 2D x-y search).
+
+**Algorithm 1 — Alternating minimization (complete):**
+```
+Require: p⁰_TX, p⁰_RX, P_meas, 3D model, NYURay params
+Initialize: p_TX ← p⁰_TX, p_RX ← p⁰_RX, d_max=10m, ε=0.1m, N_max=10
+
+for iter = 1 to N_max:
+  p_RX_prev ← p_RX
+
+  Step 1 (Coarse, RX): grid over Δx,Δy ∈ {-5,-2.5,0,2.5,5} m (5×5=25 candidates, 2.5m spacing)
+    for each candidate within d_max:
+      run NYURay → P_sim
+      evaluate L via Eq. 18
+  p_RX_coarse ← arg min L
+
+  Step 2 (Fine, RX): search ±1.5m around p_RX_coarse, 0.5m spacing (7×7=49 candidates)
+    → p_RX_fine
+
+  Step 3 (Powell, RX): p_RX ← Powell(L, p_RX_fine, tol=0.1m)
+
+  p_TX_prev ← p_TX
+  Repeat Steps 1-3 for TX (with p_RX fixed) → p_TX
+
+  if ‖p_TX − p_TX_prev‖ < ε AND ‖p_RX − p_RX_prev‖ < ε: break
+
+return p*_TX = p_TX, p*_RX = p_RX
+```
+
+Typically converges in 3–5 iterations. Final Powell guarantees sub-metre precision regardless of initial grid resolution. α=0.7 chosen empirically as giving lowest average calibration error across all T-R pairs.
+
+---
+
+### 4. RT simulation parameters for validation (Table 3) [Certain]
+
+| Parameter | Value |
+|-----------|-------|
+| TX/RX antenna | Isotropic, 0 dBi gain |
+| TX power | 0 dBm |
+| Frequencies | 6.75 GHz and 16.95 GHz |
+| CIR cutoff | −160 dBm (minimum received power) |
+| RT mechanisms | Reflection + Diffraction (Uniform Theory of Diffraction, UTD) |
+| Scattering | Disabled (Rayleigh criterion) |
+| Penetration | Disabled |
+| Max reflection depth | 5 |
+| Rays launched | 1 × 10⁶ per TX |
+| Noise | Not included (idealized CIR) |
+| Campaign | 18 T-R pairs, 40–880 m, Downtown Brooklyn NY UMi (7 LOS, 11 NLOS) |
+
+---
+
+### 5. Validation results [Certain]
+
+#### Calibration performance (Table 2)
+
+| Scenario | Loss reduction (%) | Peak PD original (dB) | Peak PD calibrated (dB) | Improvement (dB) |
+|----------|-------------------|----------------------|------------------------|-----------------|
+| LOS | 42.28 ± 9.13 | 2.44 | 2.12 | 0.32 ± 0.09 |
+| NLOS | 13.52 ± 5.22 | 8.09 | 7.86 | 0.23 ± 0.11 |
+
+#### Path loss exponent (Table 5, CI model)
+
+| Freq | Scenario | Meas n | RT n | 3GPP n | \|Δ₁\| (Meas−RT) | \|Δ₂\| (Meas−RT_ave) |
+|------|----------|-------|------|--------|----------------|--------------------|
+| 6.75 | LOS | 1.79 | 1.86 | 2.19 | 0.07 | 0.07 |
+| 6.75 | NLOS | 2.56 | 2.66 | 3.19 | 0.10 | 0.26 |
+| 16.95 | LOS | 1.85 | 1.88 | 2.10 | 0.03 | 0.03 |
+| 16.95 | NLOS | 2.73 | 2.73 | 2.85 | 0.00 | 0.60 |
+
+PLE deviations < 0.14 across all 18 T-R locations at both frequencies.
+
+Path loss RMSE: **3.2 dB (LOS), 5.8 dB (NLOS)** at 6.75 and 16.95 GHz.
+
+Shadow fading σ: LOS measured 2.57 dB, RT 1.01 dB (RT under-estimates by 1.56 dB). NLOS measured 4.05 dB, RT 1.11 dB; RT overestimates NLOS σ at 11.73–12.01 dB vs measured 6.53–8.78 dB.
+
+#### Delay spread (Table 6, omnidirectional RMS DS)
+
+| Freq | Condition | Measured E[DS] (ns) | RT E[DS] (ns) | 3GPP E[DS] (ns) | \|Δ₁\| (ns) |
+|------|-----------|---------------------|--------------|----------------|------------|
+| 6.75 | LOS | 62.8 | 24.7 | 52.7 | 38.1 |
+| 6.75 | NLOS | 75.6 | 52.9 | 111.1 | 22.7 |
+| 16.95 | LOS | 46.5 | 21.6 | 42.9 | 24.9 |
+| 16.95 | NLOS | 65.8 | 53.6 | 96.7 | 12.2 |
+
+RT systematically **underestimates DS** (38.1 ns LOS, 22.7 ns NLOS at 6.75 GHz). Root cause: missing sub-wavelength scatterers, foliage, rooftop detail, and dynamic environmental factors (pedestrians, vehicles).
+
+#### Angular spread (Table 7)
+
+RT consistently underestimates all angular spread parameters (ASA, ASD, ZSA, ZSD) by 7–15° across all conditions and frequencies. Outlier filtering substantially improves KS statistic agreement for DS and AS.
+
+**Outlier detection (Section IV):** Criterion 1: ratio r_i = x_meas/x_RT outside [0.2, 5.0]; Criterion 2: absolute difference above 90th percentile. Combined set C = C₁ ∪ C₂; 5 outlier pairs removed across 18 T-R links.
+
+---
+
+### 6. Architecture comparison vs our thesis (Sionna RT 2.0)
+
+| Dimension | NYURay (Ying et al. 2026) | Our thesis (Sionna RT 2.0) |
+|-----------|--------------------------|---------------------------|
+| Environment | Outdoor UMi, 40–880 m, Downtown Brooklyn | Outdoor urban km-scale, Nottingham/Stevenage/Southampton/London |
+| Frequencies | 6.75 and 16.95 GHz (FR1C + FR3) | 915–3602 MHz (sub-GHz to low microwave) |
+| Measurement type | Wideband PDP, 1 GHz BW, sliding-correlator sounder | Narrowband RSRP (path-loss only) |
+| Location calibration | Explicitly modelled: GPS errors corrected by alternating minimization on PDP loss | Not applied — no per-location GPS correction; measured location used as-is |
+| Material calibration | ITU-R P.2040-3 lookup (no measurement-based optimisation) | CMA-ES/Powell on εᵣ/σ/S from RSRP data |
+| Scattering | Disabled (Rayleigh criterion: surfaces smooth at 6.75/16.95 GHz) | Critical at 915–1802 MHz (surfaces rough at λ=328–167 mm); ON incoh best method |
+| Scene construction | OSM (BLOSM) + laser rangefinder + iPhone LiDAR + manual + Mitsuba XML | OSM + EA LiDAR 1m DTM/DSM + shapely extrusion + Mitsuba XML |
+| Scene detail | Sub-metre street furniture (benches, bins, hydrants) | Building-level (PLY meshes from OSM polygons) |
+| Validation metric | PL RMSE 3.2/5.8 dB (LOS/NLOS) | R²=0.835 / RMSE=6.0 dB (Nottingham 915 MHz, 0–750 m) |
+| PL accuracy | PLE deviation < 0.14 | Comparable precision, different range/frequency regime |
+| DS prediction | Underestimates by 24.9–38.1 ns (LOS) | Not measured (narrowband data) |
+| Code status | Not public (NYU TOV approval required) | In this repository (Python notebooks) |
+| GPU | RTX 4090 24 GB (required for TF acceleration) | RTX series (DrJIT via OptiX; not TF) |
+
+---
+
+### 7. What Is Directly Usable
+
+| Item | Usability | Action |
+|------|-----------|--------|
+| Algorithm 1 (T-R location calibration) | **Future work reference** | Full pseudocode available. Directly applicable if wideband PDP measurements exist. Not applicable to our narrowband RSRP data. |
+| L_shape + L_peak + L_unmatched loss components | **Conceptual** | Multi-component loss function design for PDP alignment. If we ever acquire wideband data, this is the starting point. |
+| PL RMSE 3.2/5.8 dB (LOS/NLOS) benchmark | **Direct comparator** | The best-available outdoor UMi RT accuracy at upper mid-band for a calibrated simulator. Use as the reference ceiling when discussing our multi-site results. |
+| PLE deviation < 0.14 at 6.75/16.95 GHz | **Direct citation** | Confirms that after location calibration, RT predicts first-order PL statistics excellently. Cite to position our R²-based metric against the PLE framework. |
+| DS underestimation finding | **Direct citation** | RT underestimates DS by 24.9–38.1 ns even at upper mid-band — attributed to missing sub-wavelength scatterers and dynamic clutter. Directly supports our CLAUDE.md "physics floor" argument (dynamic clutter contributes ~4–6 dB unreducible error). |
+| Rayleigh criterion analysis (Table 4, h_rms values) | **Direct citation** | Provides the quantitative argument for why scattering is disabled at 6.75/16.95 GHz (h_rms ≪ h_th_min) and by implication why it is ACTIVE at 915–1802 MHz (h_rms > h_th_min). Key justification for ON-scatter being our best method. |
+| OSM + BLOSM + Mitsuba XML pipeline | **Confirms our approach** | Same scene construction pattern as ours (OSM → Blender → Mitsuba XML). Validates our architecture; difference is they add laser rangefinder / LiDAR ground-truth correction. |
+| Code availability statement (TOV approval) | **Practical note** | No public code; contact authors if wanting to build on NYURay. |
+| arXiv ID correction | **Metadata fix** | Correct ID is 2507.22027; prior session notes used 2507.07698 (wrong — that is an unrelated maths paper). |
+
+---
+
+### 8. Thesis positioning
+
+[Certain] This is the J1 paper for the NYURay calibration suite (companion to SPARC C1, arXiv:2609.06077). It is the most complete outdoor UMi RT calibration study at upper mid-band (6.75 and 16.95 GHz) published as of late 2025.
+
+[Likely] For this thesis, three citation uses: (1) PL RMSE 3.2/5.8 dB as a performance benchmark — our best Nottingham 915 MHz RMSE of 6.0 dB at 0–750 m is competitive at a much lower frequency; (2) the DS underestimation finding as independent corroboration of the physics floor argument (missing dynamic clutter, sub-wavelength detail); (3) the Rayleigh criterion table (h_rms vs h_th_min) as the mechanistic explanation for why scatter must be ON at 915–1802 MHz and why NYURay turns it OFF.
+
+The key methodological difference is that NYURay handles location uncertainty explicitly (Algorithm 1) while our thesis assumes GPS coordinates are good enough — an assumption that may not hold in dense urban canyons (GPS error 5–10 m at 915 MHz would shift a 50 m link by 10–20% in distance, strongly affecting RSRP). This is a thesis limitation worth noting in the discussion chapter.
+
+---
+
+### 9. Verdict
+
+[Certain] Tier-1 primary reference. This is the peer-reviewed validation paper for NYURay at the frequencies and environments most comparable to our study (outdoor UMi, upper mid-band). Code is not public (TOV approval gate), but Algorithm 1 is fully specified in the paper and reproducible. The paper corrects the arXiv ID error from prior session notes (2507.07698 → 2507.22027). Key citation values: PL RMSE benchmark (3.2/5.8 dB), DS underestimation as physics floor evidence, and Rayleigh criterion table as mechanistic scattering justification.
+
