@@ -2958,3 +2958,143 @@ Interaction flags: 1=specular, 2=diffuse, 4=refraction, 8=diffraction. All are c
 SionnaRTStudio demonstrates that the OSM → Sionna RT pipeline has matured into a production-grade browser tool, confirming community convergence on the same scene-generation approach as our notebooks. However, SionnaRTStudio is explicitly a simulation sandbox — it makes no attempt to validate ray-traced predictions against real measured data, to model terrain elevation, or to attenuate paths through vegetation. Its MAX_DEPTH=3 default and flat ground plane are design choices appropriate for real-time interactive use, not measurement calibration. Our notebooks occupy a different point in the design space: they accept longer compute times (100M path samples, multi-hour calibration) in exchange for quantitative accuracy characterisation (R²=0.835 at 915 MHz, RMSE 6.0 dB at 0–750m) against multi-site Ofcom measurements across four frequencies. SionnaRTStudio and our notebooks are therefore complementary: one provides accessible exploration, the other provides calibrated accuracy. For the thesis, SionnaRTStudio serves as evidence that the OSM→ITU-materials→Sionna RT pipeline is becoming the community standard, lending external validity to our scene-generation approach.
 
 **VERDICT: Tier-2.** Software release, not a peer-reviewed paper — not directly citable as a methodology contribution. Use as corroborating context for the OSM→Sionna RT scene-generation approach and as evidence of community convergence. The absence of calibration or measured-data validation in SionnaRTStudio highlights the specific contribution of our calibrated multi-site study.
+
+---
+
+## Debriefing 8 — PDP-alignment location calibration (arXiv:2509.11923, Ying et al. 2025, GLOBECOM 2025)
+
+### Citation block
+
+| Field | Value |
+|-------|-------|
+| arXiv | 2509.11923 |
+| Title | Multi-Stage Location Optimization Through Power Delay Profile Alignment Using Site-Specific Wireless Ray Tracing |
+| Authors | Mingjun Ying, Peijie Ma, Dipankar Shakya, Theodore S. Rappaport |
+| Affiliation | NYU WIRELESS, New York University |
+| Submitted | 15 Sep 2025 (v1) |
+| Venue | GLOBECOM 2025 (confirmed from Yingmingjun website) |
+| Length | 6 pages, 3 figures, 2 tables |
+| License | CC BY 4.0 |
+| Code | Not public (same NYU TOV approval restriction as NYURay) |
+| Relation to other debriefings | Same first author as NYURay (arXiv:2507.22027, Debriefing 3), SPARC (arXiv:2609.06077, Debriefing 1), HoRAMA (arXiv:2602.12942, Debriefing 2) |
+
+**Timeline note:** NYURay (arXiv:2507.22027) was posted in July 2025; this GLOBECOM paper was posted in September 2025. GLOBECOM conference submissions are typically due April–May 2025, so the two works are concurrent. This GLOBECOM paper is a focused 6-page treatment of the location calibration component; NYURay is the comprehensive journal paper covering both material and location calibration. The GLOBECOM paper is largely subsumed by NYURay but provides additional measurement detail and a focused loss-function derivation.
+
+### Domain context
+
+GPS-logged transmitter and receiver positions can be offset by 3–10 m in urban environments. For ray-tracing simulations, even a 3 m position error at a 100 m link causes a detectable shift in PDP delay taps and specular reflection angles. At longer links the same error causes path-type misclassification (LOS ↔ NLOS). This paper addresses the GPS location error problem through PDP alignment: by optimising TX and RX positions to minimise the discrepancy between measured and simulated omnidirectional PDPs, it recovers the correct propagation geometry without requiring a surveyed reference.
+
+The method is positioned as a pre-processing step before material calibration. Correct geometry must come first; incorrect positions cause the material optimiser to fit geometry errors with wrong material parameters.
+
+### Core algorithm
+
+[Certain] The paper describes a three-stage alternating minimisation algorithm (Algorithm 1) with a multi-component PDP loss function.
+
+#### Loss function (Equation 12)
+
+L = α × L_peak + L_unmatched + β × L_shape
+
+| Component | Symbol | Weight | Description |
+|-----------|--------|--------|-------------|
+| Peak matching | L_peak | α = 0.70 | Squared dB difference between measured and simulated strongest peak powers |
+| Unmatched peak penalty | L_unmatched | 1.0 | Penalises simulated peaks that have no measured counterpart and vice versa |
+| Shape loss | L_shape | β = 0.05 | PDP shape dissimilarity (sum-of-squares over all delay bins after alignment) |
+
+**[Certain] α = 0.70, β = 0.05 — identical to the loss function weights in NYURay Algorithm 1 (arXiv:2507.22027, Debriefing 3).** This confirms the two papers share the same calibration core.
+
+PDP alignment uses two methods: (a) maximum-peak alignment (align by strongest tap delay); (b) correlation-based multi-peak alignment (cross-correlate the full PDP and shift to maximum correlation). Both are tested; the paper uses whichever gives lower loss per pair.
+
+#### Search strategy (alternating minimisation)
+
+[Certain] The search alternates between TX position and RX position, holding the other fixed. Each stage comprises three nested searches:
+
+| Stage | Grid | Extent | Spacing | Purpose |
+|-------|------|--------|---------|---------|
+| 1 — Coarse | 5×5 | ±5 m | 2.5 m | Escape GPS-scale errors |
+| 2 — Fine | 7×7 | ±1.5 m | 0.5 m | Refine to sub-metre |
+| 3 — Powell | — | d_max = 10 m bound | continuous | Final gradient-free polish |
+
+Convergence criterion: displacement < ε = 0.1 m. Reported: 3–5 iterations, 500–750 RT simulations per TX–RX pair, approximately 3–4 minutes on an Apple M4 Max.
+
+**[Certain] Coarse 5×5 → fine 7×7 → Powell: identical search hierarchy to NYURay Algorithm 1.** This GLOBECOM paper is the focused derivation; NYURay is the journal expansion.
+
+#### Scene and RT engine
+
+[Certain] OSM-based urban microcell (UMi) scene built in Blender, exported to Mitsuba XML. Ray tracer: NYURay (NYU's in-house RT engine — not Sionna RT). Physical effects: specular reflection, penetration (through walls), diffraction (edge), scattering. Scene construction approach is equivalent to our CELL 3–CELL 4 pipeline.
+
+#### Measurement setup
+
+[Certain]
+
+| Parameter | Value |
+|-----------|-------|
+| Site | NYU urban campus (same as NYURay arXiv:2507.22027) |
+| Frequencies | 6.75 GHz and 16.95 GHz |
+| Sounder | 1 GHz sliding correlation channel sounder |
+| Measurement locations | 20 total: 7 LOS, 13 NLOS |
+| T–R distances | 40–1,000 m |
+| TX/RX heights | Not confirmed from the fetched text [Likely: same as NYURay — TX 4 m, RX 1.5 m] |
+| Reference positions | Laser rangefinder ground truth for selected pairs |
+
+### Results
+
+#### Table I — Calibration performance by scenario
+
+[Certain — values from fetched text; column interpretation Likely from context]
+
+| Scenario | N pairs | Loss reduction (%) | Peak power diff. before (dB) | Peak power diff. after (dB) | Improvement (dB) |
+|----------|---------|--------------------|-----------------------------|-----------------------------|-----------------|
+| LOS | 7 | **42.28%** | 2.44 | 1.48 | **0.96** |
+| NLOS | 13 | **13.52%** | 8.09 | 7.35 | **0.74** |
+| **All** | **20** | **24.70%** | — | — | ~0.85 avg |
+
+[Certain] Mean position adjustments: **1.69 m (TX)** and **3.09 m (RX)**. RX corrections are roughly twice TX corrections — consistent with RX being a handheld device on a moving vehicle with less GPS precision.
+
+[Certain] Example pair TX2–RX3: GPS separation 102.86 m; laser-measured 100.9 m; calibrated 100.47 m — calibration recovers the geometric truth within 0.4 m of laser reference.
+
+[Certain] Example pair TX1–RX4 (~560 m, 6.75 GHz): uncalibrated RT overestimates peak power by ~8 dB and has a delay mismatch. After calibration: delay mismatch within 0.1 ns, power difference within 0.5 dB.
+
+#### Key magnitude estimates for thesis
+
+| GPS error scenario | PDP effect | Power error | Reference |
+|-------------------|------------|-------------|-----------|
+| 3–7 m GPS error (typical urban) | Delay tap shift, path-type misclassification | up to 8 dB | TX1–RX4 example, 560 m, 6.75 GHz |
+| After location calibration | Delay within 0.1 ns | within 0.5 dB | same example |
+| LOS loss reduction | 42.3% | 0.96 dB improvement | Table I |
+| NLOS loss reduction | 13.5% | 0.74 dB improvement | Table I |
+
+### Architecture comparison vs our calibration (CELL CAL / CMA-ES)
+
+| Dimension | arXiv:2509.11923 | Our CELL CAL / CMA-ES |
+|-----------|-------------------|----------------------|
+| What is calibrated | TX and RX 2D positions (latitude, longitude) | Material parameters (εᵣ, σ, S) + scalar offset |
+| Loss function form | Multi-component: peak + unmatched + shape | RMSE over calibration set (all receivers jointly) |
+| Loss weights | α=0.70, β=0.05 (Eq. 12) | Implicit — RMSE treats all RX equally |
+| Search strategy | Coarse grid → fine grid → Powell | Phase 0 scalar → Phase 2 Powell / CMA-ES |
+| Optimisation unit | Per TX–RX pair (individual location) | Per scene (joint material set) |
+| Input data | PDP (delay-power profile) | RSRP (received signal power, scalar) |
+| Reference RT | NYURay (Mitsuba-based, closed-source) | Sionna RT 2.0 (open-source, DrJIT-based) |
+| Frequency | 6.75 / 16.95 GHz | 915 / 1802 / 2695 / 3602 MHz |
+| Measurement type | Channel sounder PDP | Drive-test RSRP (Ofcom dataset) |
+| Location error assumption | GPS error of 3–7 m present, must be corrected | TX position from Ofcom metadata trusted as ground truth |
+| Improvement magnitude | 0.74–0.96 dB peak power | RMSE reduction: ~8–14 dB vs uncalibrated |
+
+**Key distinction:** This paper optimises geometry (position) while holding materials fixed. Our CELL CAL optimises materials while holding geometry (TX/RX positions) fixed. These are orthogonal calibration dimensions. In the alternating minimisation framework of NYURay, they would be sequential phases. We implicitly skip the geometry phase by trusting Ofcom TX coordinates.
+
+### What is directly usable
+
+| Item | Usable? | How |
+|------|---------|-----|
+| **GPS location error magnitude (3–7 m)** | **Yes — directly** | Quantifies the position error our CELL CAL does not correct; explains residual RMSE contribution beyond the 3GPP physics floor |
+| **8 dB PDP discrepancy from 3–7 m GPS error** | **Yes — directly** | Mechanistic explanation for anomalously large errors at some receivers in our calibration set; supports assertion that geometry error can dominate material error (consistent with SPARC Theorem 1) |
+| **α=0.70, β=0.05 loss function** | Confirmatory | We already know this from NYURay (Debriefing 3); confirmed here as the focused derivation |
+| **Coarse 5×5 → fine 7×7 → Powell** | Confirmatory | Same hierarchy; we apply this to material parameters, not positions |
+| **~1 dB improvement from location calibration** | Yes — for RMSE gap analysis | Upper bound on RMSE improvement available from location refinement; our residual RMSE gap from physics floor could be partially closed by this |
+| **PDP shape loss component (L_shape)** | Potential | Adding PDP shape loss to our CELL CAL would require channel sounder data, not available for Ofcom dataset — not feasible |
+| **Alternating TX/RX optimisation** | Not directly | Our TX is fixed (Ofcom mast); RX positions are measured, not GPS-logged — different error model |
+
+### Thesis positioning paragraph
+
+This GLOBECOM paper is the focused conference treatment of the location calibration component of NYURay (arXiv:2507.22027), confirming that the coarse→fine→Powell search hierarchy and α=0.70, β=0.05 loss function are the core algorithm of the NYU WIRELESS location calibration pipeline. The result most directly relevant to our thesis is quantitative: a 3–7 m GPS location error (typical in urban drive tests) can cause up to 8 dB PDP discrepancy at a 560 m link. Our Ofcom dataset relies on mast-mounted TX coordinates (surveyed and published by Ofcom) for the transmitter, but drive-test RX positions are GPS-logged. The 1.69–3.09 m mean position correction found here implies that some fraction of our residual RMSE beyond the 3GPP physics floor (σ_SF = 7.82 dB UMa NLOS) reflects uncorrected RX location error rather than material model deficiency. This is a legitimate thesis framing for the RMSE gap: geometry error (not correctable without a channel sounder and location optimisation) coexists with material error (what our CELL CAL corrects). The SPARC Theorem 1 (Debriefing 1) independently established that geometry error dominates material error at NLOS links; this paper provides the measurement evidence for the GPS location error mechanism specifically.
+
+**VERDICT: Tier-2.** Directly extends the NYURay calibration family. The 8 dB / 3–7 m finding provides a quantitative mechanistic explanation for part of our residual RMSE gap that is not reducible by material calibration alone. Cite alongside NYURay (arXiv:2507.22027) when discussing the sources of residual error beyond the 3GPP physics floor.
