@@ -2839,3 +2839,122 @@ Comparison with our approach:
 
 [Certain] The GPT-5.5 discrepancy reduces the novelty gap between SceneBaker's material assignment and our approach. If the public code reflects the actual implementation, both use rule-based heuristics (SceneBaker: mesh-name string matching; ours: OSM type-tag → geometry layer → ITU class). The difference is that our calibration then optimises εᵣ, σ, S per ITU class via Powell/CMA-ES against measured RSRP.
 
+
+---
+
+## Debriefing 7 — SionnaRTStudio (Tarafder 2026, Zenodo software release)
+
+### Citation block
+
+| Field | Value |
+|-------|-------|
+| Handle | SionnaRTStudio v1.0.0 |
+| Author | Pulok Tarafder |
+| Affiliation | Dept. of Electrical Engineering and Computer Science, Howard University |
+| Release | Zenodo, doi:10.5281/zenodo.22064926, 2026-08-23 |
+| Repository | github.com/puloktarafder/SionnaRTStudio (Apache-2.0) |
+| Type | **Software release — NOT a preprint or journal paper** |
+| Relation to prior debriefings | Same author as SC-SLA (arXiv:2607.26501, Debriefing 5) |
+| Sionna version | sionna-rt==2.0.1 (confirmed in requirements.txt) |
+
+**Note:** SionnaRTStudio has no arXiv ID and no journal DOI. The only citable reference is the Zenodo software archive above. The README links to a tutorial blog post but that is not peer-reviewed.
+
+### Domain context
+
+SionnaRTStudio is a browser-based wireless digital twin built on NVIDIA Sionna RT 2.0. It converts any real-world location into an interactive propagation sandbox: OSM building footprints are fetched via Overpass API, extruded into closed prisms, assigned ITU radio materials, and loaded into Sionna RT for GPU ray tracing — all from the browser. The tool is explicitly framed as a simulation and exploration tool, not a channel measurement or calibration tool. It contains no comparison against real measured signal strength data.
+
+The same author's prior paper (SC-SLA, arXiv:2607.26501) addressed W-band indoor channel calibration with a CycleGAN-based output corrector. SionnaRTStudio is architecturally unrelated to SC-SLA; it is a standalone contribution in the Sionna RT ecosystem.
+
+### Core features and backend architecture
+
+[Certain] The following is based on a full review of `backend/scene_build.py`, `backend/solver.py`, and `backend/requirements.txt`.
+
+#### Stack and dependencies
+
+| Component | Version | Role |
+|-----------|---------|------|
+| sionna-rt | 2.0.1 | GPU ray tracer (PathSolver, RadioMapSolver) |
+| mitsuba | 3.8.0 | Rendering / BSDF backend |
+| drjit | 1.3.1 | GPU differentiable arrays |
+| trimesh | 4.12.2 | Mesh extrusion from footprints |
+| mapbox_earcut | 2.0.0 | Polygon triangulation (required; absence silently drops buildings) |
+| shapely | unpinned | Geometric operations |
+| fastapi | >=0.110 | REST API backend |
+| uvicorn | >=0.29 | ASGI server |
+| numpy | 2.2.6 / >=2.3.2 | Array operations |
+| React / Three.js / TypeScript | 19 / r184 / 5.8 | Browser frontend (not relevant to backend) |
+
+No calibration, optimisation, or ML package is in `requirements.txt` or `requirements-phy.txt`. The optional PHY package (`requirements-phy.txt`) adds PyTorch and the Sionna PHY package for 5G NR PUSCH BER/BLER simulation only.
+
+#### scene_build.py — OSM → Mitsuba scene
+
+[Certain] `SCENE_VERSION = "3.0.0"`. The module builds a Mitsuba scene from ENU building footprints, caches it by geometry hash (LRU, max 4 entries), and loads it with `sionna.rt.load_scene()`.
+
+| Design decision | Detail |
+|-----------------|--------|
+| Building geometry | Closed prisms (top face + side walls + bottom face) extruded from footprints. Buildings with <3 points or area <0.5 m² skipped. Extrusion failures print a warning and silently drop the building — rays pass through it. |
+| Material assignment | `MATERIAL_MAP` maps 7 frontend material IDs (concrete, brick, glass, metal, wood, dry_ground, wet_ground) → Sionna ITU names. `OSM_MATERIAL_ALIASES` maps raw OSM building tags → material categories. Unknown tags fall back to concrete. |
+| Ground plane | Added automatically, `GROUND_MARGIN_M = 300.0 m` pad beyond the scene bbox. Ground uses concrete BSDF under a separate ID (`ground_plane`) for display colour. |
+| Material overrides | `_apply_materials` applies S (scattering coefficient), XPD, antenna pattern, εᵣ, σ, thickness. An override on concrete automatically propagates to the ground plane. |
+| Cache key | Truncated SHA-1 over carrier frequency, rounded footprints, heights, materials, categories, and material overrides. Scene is rebuilt only when this hash changes. |
+| Coordinate system | ENU metres — x=East, y=North, z=Up. Ground plane at z=0. No scene-datum offset (origin elevation is not subtracted). |
+| Transmission note | Each closed building prism has two wall surfaces for transmitted rays (entry slab + exit slab), each consuming one `max_depth` bounce. This is flagged in the module docstring as an approximation for solid structures. |
+
+#### solver.py — PathSolver / RadioMapSolver wrapper
+
+[Certain] Key constants: `MAX_PATHS = 15` (display cap; KPIs use the full path set), `MAX_DEPTH = 3` default, `MAX_CHANNEL_GRID_CELLS = 16384`.
+
+| Solver endpoint | Sionna call | Key details |
+|-----------------|-------------|-------------|
+| `solve_link` | PathSolver | Full path set for KPIs; top 15 paths returned to UI |
+| `solve_cir` | PathSolver → `paths.cir()` / `paths.cfr()` | Raw CIR skips CFR grid; combined NPZ includes both |
+| `solve_radiomap` | RadioMapSolver | Best-server combining by RSS and SINR; LOS flag is 2D footprint approximation, not ray-traced |
+| `solve_mobility` | PathSolver batched | All Tx × all waypoints in one dispatch; serial fallback; then 3GPP A3 state machine (backend/handover.py) |
+| `solve_channel_grid` | PathSolver | Per-cell CFR, solved in chunks; capped at 16,384 cells |
+
+Noise model: scene temperature = 293 K × 10^(NF/10). Tx precoding: unit-norm factor 1/√n_tx. Rx power: port powers summed (no separate analytic array gain). Radio-map LOS: 2D footprint geometric approximation, explicitly noted as a UI hint, not ground truth.
+
+Interaction flags: 1=specular, 2=diffuse, 4=refraction, 8=diffraction. All are configurable per solve from the browser.
+
+### Results tables
+
+**None.** SionnaRTStudio contains no comparison against real measured propagation data. The tool is a simulation sandbox, not a calibration study. No RMSE, R², bias, or any accuracy metric exists in the codebase or documentation.
+
+### Architecture comparison vs our notebooks
+
+| Dimension | SionnaRTStudio backend | Our notebooks |
+|-----------|------------------------|---------------|
+| Sionna version | sionna-rt==2.0.1 | Sionna 2.0 (same major) |
+| Scene source | OSM Overpass API (live fetch) | OSM + EA LiDAR DTM/DSM + OS Open Roads |
+| Building geometry | Closed prisms (trimesh extrusion) | Closed prisms (custom CELL 4 builder) |
+| Terrain | Flat ground plane at z=0 — no elevation model | EA LiDAR 1m DTM or SRTM 30m; scene-datum offset applied |
+| Vegetation | None — roads, parks, water visual-only; no attenuation | LiDAR peak detection (15,486 trees) + OSM/VOM/nDSM discs + Weissberger/P.833 post-processing |
+| Material assignment | Rule-based OSM tag → 7 ITU categories → concrete fallback | OSM tag → 5 building PLY files + terrain material (same rule basis) |
+| Calibration | None — fixed ITU defaults | Powell / CMA-ES against Ofcom measured RSRP (multi-site, 4 frequencies) |
+| Validation | None — no measured data | Multi-site: R²=0.835 (Nottingham 915), 0.754 (Stevenage 2695) |
+| Coordinate system | ENU metres, z=0 at ground | BNG EPSG:27700, scene-datum at EA LiDAR origin_elev_asl_m |
+| MAX_DEPTH default | 3 | 8 (scene builder and simulation) |
+| Sampling | Interactive (real-time response needed) | 100M paths for evaluation |
+| Output | Interactive 3D UI + JSON/NPZ/CSV exports | RSRP vs distance R²/RMSE/bias tables |
+| Purpose | Exploration, education, link planning | Academic calibration: RT accuracy characterisation |
+
+### What is directly usable
+
+| Item | Usable? | How |
+|------|---------|-----|
+| `OSM_MATERIAL_ALIASES` mapping | Yes — confirmatory | Independent confirmation that OSM tag → ITU concrete/brick/glass/wood/ground is the community-standard mapping; supports same approach in our scene builder |
+| Geometry hash caching pattern | Partial | SHA-1 over footprints + materials + frequency for scene invalidation — could be added to our scene builder to avoid redundant PLY rebuilds |
+| `solver.py` MAX_DEPTH=3 default | Informative | Community default for browser-speed RT; we use depth=8 for accuracy — gap highlights exploration vs calibration tradeoff |
+| 3GPP A3 handover state machine (`handover.py`) | Potential | If thesis extends to mobility / handover analysis; pure Python, Apache-2.0 |
+| CIR/CFR export pattern (`paths.cir()` / `paths.cfr()`) | Reference | Confirms correct Sionna 2.0 API for channel tensor export; `tau_geometric` vs broadcast `tau` distinction |
+| Standalone `load_scene.py` export pattern | Reference | Good template for reproducible standalone Sionna RT notebooks; could structure our CELL 4A output similarly |
+| Noise model (293 K × 10^(NF/10)) | Confirmatory | Standard noise figure application — same as our CELL 1 `NOISE_FLOOR_DBM` |
+| Terrain elevation model | Not applicable | SionnaRTStudio uses flat ground — explicitly worse than our LiDAR-derived terrain; not usable for outdoor path-loss calibration |
+| Vegetation attenuation | Not applicable | No vegetation model at all in SionnaRTStudio |
+| Calibration methodology | Not applicable | None exists |
+
+### Thesis positioning paragraph
+
+SionnaRTStudio demonstrates that the OSM → Sionna RT pipeline has matured into a production-grade browser tool, confirming community convergence on the same scene-generation approach as our notebooks. However, SionnaRTStudio is explicitly a simulation sandbox — it makes no attempt to validate ray-traced predictions against real measured data, to model terrain elevation, or to attenuate paths through vegetation. Its MAX_DEPTH=3 default and flat ground plane are design choices appropriate for real-time interactive use, not measurement calibration. Our notebooks occupy a different point in the design space: they accept longer compute times (100M path samples, multi-hour calibration) in exchange for quantitative accuracy characterisation (R²=0.835 at 915 MHz, RMSE 6.0 dB at 0–750m) against multi-site Ofcom measurements across four frequencies. SionnaRTStudio and our notebooks are therefore complementary: one provides accessible exploration, the other provides calibrated accuracy. For the thesis, SionnaRTStudio serves as evidence that the OSM→ITU-materials→Sionna RT pipeline is becoming the community standard, lending external validity to our scene-generation approach.
+
+**VERDICT: Tier-2.** Software release, not a peer-reviewed paper — not directly citable as a methodology contribution. Use as corroborating context for the OSM→Sionna RT scene-generation approach and as evidence of community convergence. The absence of calibration or measured-data validation in SionnaRTStudio highlights the specific contribution of our calibrated multi-site study.
