@@ -3176,3 +3176,68 @@ Directional RMS delay spread, log₁₀(τ_RMS / ns):
 NYUSIM represents the statistical channel modeling tradition that pre-dates site-specific ray tracing: it fits distributional parameters to measurements and samples synthetic CIRs without requiring a scene model. The two approaches are complementary. Statistical simulators like NYUSIM are suited to system-level capacity analysis over many random channel realisations; ray tracers like Sionna RT are suited to coverage prediction at specific locations given a scene geometry. This thesis operates entirely in the RT branch — the contribution is calibrating Sionna RT's scene and material parameters against real Ofcom measurements at 915 MHz to 3.6 GHz, achieving R²=0.835 (Nottingham 915 MHz) and demonstrating that frequency-consistent material calibration is achievable across four bands. NYUSIM's FR3 extension (6.75/16.95 GHz) and the NLOS delay spread discrepancy in Table I (simulated std dev 55% above measured at 16.95 GHz) provide indirect corroboration that NLOS channels are inherently harder to predict — consistent with our RMSE being consistently higher in NLOS than LOS regimes, and consistent with the 3GPP UMa NLOS physics floor of σ_SF=7.82 dB being a genuine irreducible bound.
 
 **VERDICT: Tier-3.** Software engineering paper for a statistical simulator. No direct methodological contribution to RT calibration. Useful only for (a) thesis introduction positioning of statistical vs. RT simulation, and (b) the NLOS delay spread discrepancy as corroborating evidence for the difficulty of NLOS prediction. Do not cite for calibration methodology or measured-data accuracy claims.
+
+---
+
+## Debriefing 10 — PRIMO: RIS + beamforming optimizer (arXiv:2610.03887, Ying et al. 2026, Asilomar 2026)
+
+### Citation block
+
+| Field | Value |
+|-------|-------|
+| arXiv | 2610.03887 (v2, 9 Nov 2026) |
+| Title (v2) | PRIMO: GPU-Accelerated Joint Beamforming and RIS Placement Optimization for Outdoor-to-Indoor Coverage at FR1(C) and FR3 |
+| Title (Yingmingjun website) | "Joint Beamforming and RIS Deployment Optimization for Outdoor-to-Indoor Coverage at Upper Mid-Band: A Dual-Band Ray-Tracing Study" (v1 title) |
+| Authors | Mingjun Ying\*, Guanyue Qian\* (equal contribution), Xinquan Wang, Xingchen Liu, Ishaan S. Gupte, Dipankar Shakya, Theodore S. Rappaport |
+| Affiliation | NYU WIRELESS |
+| Submitted | v1: 2 Oct 2026; v2: 9 Nov 2026 |
+| Venue | Asilomar Conference on Signals, Systems, and Computers 2026 |
+| Length | 5 pages, 3 figures, 3 tables |
+| License | CC BY 4.0 |
+
+### Domain context
+
+PRIMO proposes a training-free joint optimizer for base-station precoding (RZF), RIS phase shifts, and RIS placement in a downlink MU-MISO outdoor-to-indoor (O2I) coverage scenario. The building penetration loss (> 20 dB) at upper mid-band motivates the RIS-assisted link. The optimisation problem is non-convex (unit-modulus constraints, variable coupling, non-smooth min operator); PRIMO addresses it via log-sum-exp smoothing (Eq. 5), Wirtinger gradient with Adam, 500-restart batch screening pruned to the top 10%, and closed-form RZF precoding refreshed every gradient step (Eq. 4). Validated in a MetroTech Commons (Brooklyn, NY) digital twin at 6.75 GHz and 16.95 GHz using the NYURay ray tracer.
+
+**This paper is entirely about RIS + beamforming optimisation, not channel model calibration.** No measured RSRP data are used; validation is simulation-to-simulation comparison between PRIMO and established baselines (AO-EW, BCD-SDR, WMMSE+AO, Manifold-RCG, GLNN).
+
+### Key results (for record)
+
+[Certain — from agent-extracted tables]
+
+**Minimum user rate (bps/Hz), K indoor users, one RIS (Table II):**
+
+| K | FR1(C) AO-EW | FR1(C) PRIMO | FR3 AO-EW | FR3 PRIMO |
+|---|---|---|---|---|
+| 4 | 10.93 | 10.94 | 8.21 | 8.50 |
+| 8 | 5.62 | 5.83 | 5.86 | 7.23 |
+| 12 | 1.03 | 1.38 | 4.63 | 6.49 |
+| 20 | 0.37 | 0.41 | 0.99 | 1.60 |
+
+Wall-clock at K=8 on RTX 4090: AO-EW 71s / 6133s (FR1(C)/FR3). PRIMO 4s / 57s (~100x faster).
+
+[Certain] At K=12, FR3 PRIMO (6.49 bps/Hz) outperforms FR1(C) PRIMO (1.38 bps/Hz) by 4.70x — the load-dependent FR3 advantage: more elements (6.25x more at equal aperture) overcome the higher penetration loss at mid-to-high indoor user counts.
+
+[Certain] PRIMO at K=8: 5.83 bps/Hz (FR1(C)), 7.23 bps/Hz (FR3). AO-EW (best prior non-learning baseline): 5.62 / 5.86. PRIMO improvement: +3.7% (FR1(C)), +23.4% (FR3). GLNN (learning, in-distribution) scores 6.39 / 7.79 — better than PRIMO, but requires 935s / 5689s training per scene.
+
+### RT context (NYURay usage)
+
+[Certain] The digital twin uses NYURay with ITU-R P.2040 materials. This is the same calibrated NYURay environment used in Debriefing 3 (arXiv:2507.22027) and Debriefing 8 (arXiv:2509.11923). The scene is the MetroTech Commons campus (Brooklyn) built from OSM, same construction approach as SceneBaker/SionnaRTStudio. BS height 38 m, RIS height 45 m on building facade; BS power 46 dBm; 20 MHz bandwidth; 7 dB noise figure.
+
+Perfect cascaded CSI is assumed throughout — acknowledged as a limitation; practical CSI estimation is listed as future work.
+
+### What is directly usable
+
+| Item | Usable? | Notes |
+|------|---------|-------|
+| PRIMO algorithm | No | RIS optimisation; outside thesis scope |
+| FR3 / FR1(C) O2I results | No | Frequencies above our range; O2I scenario outside our outdoor coverage study |
+| NYURay for digital twin simulation | Confirmatory only | Confirms NYURay is now being used for optimisation studies beyond calibration; contextual |
+| ITU-R P.2040 material usage | Confirmatory | Confirms the same material standard is used across the NYU WIRELESS RT pipeline |
+| O2I penetration loss > 20 dB at FR3 | Peripheral | Useful only if thesis discusses indoor coverage extension |
+
+### Thesis positioning
+
+PRIMO is outside the scope of this thesis. The paper demonstrates that calibrated RT (NYURay) is now being used as the simulation engine for optimisation algorithms (RIS placement, beamforming) — confirming the broader trajectory from calibration-focused RT studies (NYURay, arXiv:2507.22027) toward RT-in-the-loop system design. This trajectory is a thesis outlook observation only: our work establishes the calibration foundation that enables downstream optimisation studies like PRIMO.
+
+**VERDICT: Tier-3.** RIS + beamforming optimisation paper; frequencies above our range; simulation-only. No RT calibration or measured-data contribution. Mention only in a thesis outlook/future-work paragraph as an example of RT-in-the-loop system optimisation enabled by calibrated digital twins.
