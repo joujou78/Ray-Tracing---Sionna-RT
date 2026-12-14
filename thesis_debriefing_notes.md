@@ -3098,3 +3098,81 @@ Convergence criterion: displacement < ε = 0.1 m. Reported: 3–5 iterations, 50
 This GLOBECOM paper is the focused conference treatment of the location calibration component of NYURay (arXiv:2507.22027), confirming that the coarse→fine→Powell search hierarchy and α=0.70, β=0.05 loss function are the core algorithm of the NYU WIRELESS location calibration pipeline. The result most directly relevant to our thesis is quantitative: a 3–7 m GPS location error (typical in urban drive tests) can cause up to 8 dB PDP discrepancy at a 560 m link. Our Ofcom dataset relies on mast-mounted TX coordinates (surveyed and published by Ofcom) for the transmitter, but drive-test RX positions are GPS-logged. The 1.69–3.09 m mean position correction found here implies that some fraction of our residual RMSE beyond the 3GPP physics floor (σ_SF = 7.82 dB UMa NLOS) reflects uncorrected RX location error rather than material model deficiency. This is a legitimate thesis framing for the RMSE gap: geometry error (not correctable without a channel sounder and location optimisation) coexists with material error (what our CELL CAL corrects). The SPARC Theorem 1 (Debriefing 1) independently established that geometry error dominates material error at NLOS links; this paper provides the measurement evidence for the GPS location error mechanism specifically.
 
 **VERDICT: Tier-2.** Directly extends the NYURay calibration family. The 8 dB / 3–7 m finding provides a quantitative mechanistic explanation for part of our residual RMSE gap that is not reducible by material calibration alone. Cite alongside NYURay (arXiv:2507.22027) when discussing the sources of residual error beyond the 3GPP physics floor.
+
+---
+
+## Debriefing 9 — NYUSIM Python port with FR3 extension (arXiv:2602.15737, Jariwala et al. 2026, ICC 2026)
+
+### Citation block
+
+| Field | Value |
+|-------|-------|
+| arXiv | 2602.15737 |
+| Title | NYUSIM: A Roadmap to AI-Enabled Statistical Channel Modeling and Simulation |
+| Authors | Isha Jariwala, Xinquan Wang, Bridget Meier, Guanyue Qian, Dipankar Shakya, **Mingjun Ying** (6th), Homa Nikbakht, Daniel Abraham, Theodore S. Rappaport |
+| Affiliation | NYU WIRELESS, NYU Tandon School of Engineering |
+| Submitted | 17 Feb 2026 (v1) |
+| Venue | ICC 2026 (confirmed from Yingmingjun website) |
+| License | CC BY 4.0 |
+| Code | github.com/NYUWIRELESS-UNIPD/nyusim (pre-existing public repo; Python port adds to it) |
+| Primary author note | Ying is 6th of 9 authors; this is a software-engineering paper for the NYUSIM tool, not a calibration or RT paper. Lead author Jariwala. |
+
+### Domain context
+
+NYUSIM is NYU WIRELESS's open-source statistical channel simulator, introduced in 2016 and widely used for millimeter-wave channel generation (28–142 GHz). It generates spatio-temporal channel impulse responses (CIRs) from statistical distributions of cluster delays, angular spreads, and path powers — the complementary approach to deterministic ray tracing. This paper reports: (1) a MATLAB → Python port verified by K-S tests over 10,000 Monte Carlo realisations; (2) a 3D antenna pattern format (Ant3D); (3) extension of statistical models to the FR1(C)/FR3 bands (6.75 GHz and 16.95 GHz) based on 2024 NYC measurement campaigns.
+
+**Fundamental distinction from our work:** NYUSIM is a *statistical* channel simulator. It samples CIRs from fitted distributions; it does not trace rays through a scene. Our thesis work uses *deterministic* Sionna RT, calibrated against measurements to refine material parameters. The two approaches produce different outputs: NYUSIM generates statistical ensembles; our notebooks predict a specific received power at a specific location.
+
+### Core contributions
+
+[Certain] Three contributions are stated in the introduction:
+
+| Contribution | Detail |
+|---|---|
+| MATLAB → Python port | >10,000 Monte Carlo K-S tests across UMi/UMa/RMa/InF/InH environments, 28–142 GHz, LOS+NLOS. Means and variances agree within 1%. MT19937 RNG ported to match MATLAB seed behaviour exactly. |
+| Ant3D antenna format | G(θ,φ) gain matrix in dBi, azimuth 0–360°, elevation −90°–+90°, normalised to peak gain. Reconstructed from vendor V-cut + H-cut data: G_dB ≈ G_H + G_V − G_max (Eq. 1). 3GPP TR 38.901 element pattern also generated (Eqs. 3–5): 65° beamwidth, 30 dB side-lobe attenuation, 8 dBi peak element gain. Applied per path as a spatial post-filter on CIR amplitude. |
+| FR3 statistical models | 2024 NYC campaign at 6.75 GHz and 16.95 GHz. 10,000 CIRs per run. Nc=4 clusters; μ_s=30/32 (LOS/NLOS) at 16.95 GHz, 18/22 at 6.75 GHz. Models added to NYUSIM distribution. |
+
+### Results — FR3 delay spread validation (Table I)
+
+[Certain — values extracted from fetched text]
+
+Directional RMS delay spread, log₁₀(τ_RMS / ns):
+
+| Scenario | 16.95 GHz Meas. | 16.95 GHz Sim. | 6.75 GHz Meas. | 6.75 GHz Sim. |
+|----------|-----------------|----------------|----------------|---------------|
+| Mean, LOS | 1.23 | 1.30 | 1.29 | 1.30 |
+| Mean, NLOS | 1.35 | 1.38 | 1.43 | 1.36 |
+| Std dev, LOS | 0.67 | 0.55 | 0.60 | 0.53 |
+| Std dev, NLOS | **0.55** | **0.85** | 0.50 | 0.46 |
+
+[Certain] The NLOS standard deviation at 16.95 GHz is 0.55 (measured) vs. 0.85 (simulated) — a 55% overestimate. The paper asserts NYUSIM "faithfully recreates" the measurements but does not discuss this discrepancy. [Likely] The gap reflects the inherent variance of NLOS cluster counts (Nc=4 fixed) in a city with heterogeneous building types; a fixed Nc cannot reproduce the measured spread when NLOS path count varies widely by obstruction geometry.
+
+### Architecture comparison vs Sionna RT
+
+| Dimension | NYUSIM | Sionna RT (our work) |
+|-----------|--------|----------------------|
+| Simulation type | Statistical (sample from fitted distributions) | Deterministic (ray tracing through scene geometry) |
+| Output | Statistical ensemble of CIRs | Specific predicted received power / CIR at each RX location |
+| Scene requirement | None — no geometry needed | 3D Mitsuba scene (buildings, terrain, vegetation) |
+| Calibration | Fit statistical parameters to measurement distributions (mean, std dev of delay/angular spread) | Optimise εᵣ, σ, S per material class + scalar offset (CELL CAL / CMA-ES) |
+| Frequencies | 28–142 GHz originally; 6.75 / 16.95 GHz added here | 915 / 1802 / 2695 / 3602 MHz |
+| Validation | K-S test on distribution moments | RMSE, R², bias vs. individual RSRP measurements |
+| Spatial resolution | Statistical — no position-specific prediction | Per-receiver prediction at known GPS coordinates |
+| AI roadmap | Python for ML ecosystem integration (future) | Not discussed in our notebooks |
+
+### What is directly usable
+
+| Item | Usable? | How |
+|------|---------|-----|
+| FR3 delay spread statistics (Table I) | Peripheral | Frequencies (6.75 / 16.95 GHz) are above our study range (max 3.6 GHz); different site (NYC vs. Nottingham/Stevenage); useful only as a sanity check on delay spread order-of-magnitude |
+| NLOS std dev discrepancy (0.55 vs. 0.85) | Informative | Supports thesis framing that NLOS channels have inherently high variance even in statistical models — consistent with our RMSE > 3GPP physics floor in NLOS |
+| Ant3D format | Not applicable | Our notebooks use isotropic antenna approximation; Ant3D would only be relevant if thesis extended to beamforming |
+| Statistical vs. RT framing | Yes — thesis introduction | Standard positioning of RT as complementary to statistical simulation: RT predicts site-specifically but requires scene geometry; NYUSIM predicts statistically without geometry. Our contribution is in the RT + calibration branch. |
+| NYUSIM Python code | Not applicable | Our pipeline uses Sionna RT; NYUSIM is a statistical tool; they do not compose |
+
+### Thesis positioning paragraph
+
+NYUSIM represents the statistical channel modeling tradition that pre-dates site-specific ray tracing: it fits distributional parameters to measurements and samples synthetic CIRs without requiring a scene model. The two approaches are complementary. Statistical simulators like NYUSIM are suited to system-level capacity analysis over many random channel realisations; ray tracers like Sionna RT are suited to coverage prediction at specific locations given a scene geometry. This thesis operates entirely in the RT branch — the contribution is calibrating Sionna RT's scene and material parameters against real Ofcom measurements at 915 MHz to 3.6 GHz, achieving R²=0.835 (Nottingham 915 MHz) and demonstrating that frequency-consistent material calibration is achievable across four bands. NYUSIM's FR3 extension (6.75/16.95 GHz) and the NLOS delay spread discrepancy in Table I (simulated std dev 55% above measured at 16.95 GHz) provide indirect corroboration that NLOS channels are inherently harder to predict — consistent with our RMSE being consistently higher in NLOS than LOS regimes, and consistent with the 3GPP UMa NLOS physics floor of σ_SF=7.82 dB being a genuine irreducible bound.
+
+**VERDICT: Tier-3.** Software engineering paper for a statistical simulator. No direct methodological contribution to RT calibration. Useful only for (a) thesis introduction positioning of statistical vs. RT simulation, and (b) the NLOS delay spread discrepancy as corroborating evidence for the difficulty of NLOS prediction. Do not cite for calibration methodology or measured-data accuracy claims.
