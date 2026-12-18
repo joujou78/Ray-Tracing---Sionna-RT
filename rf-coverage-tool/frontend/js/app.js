@@ -23,6 +23,7 @@
     probes: [],               // {id, lat, lon, marker, data}
     nextProbe: 1,
     profileProbe: null,
+    cal: null,                // drive-test calibration {a, b, model, n, ...} or null
   };
 
   // -------------------------------------------------------------------- map
@@ -114,6 +115,33 @@
     return lp.ptx + lp.gtx - lp.lftx + patternGain(brg, lp) - lb + rx.g - rx.l;
   }
 
+  // ----------------------------------------------------------- calibration
+  // Drive-test fit of the prediction error  e = pred - meas = a + b*log10(d / 1 km).
+  // Calibrated level = Prx - corr(d). Distance is clamped to >= 50 m.
+  function calCorr(dm) {
+    const c = state.cal;
+    if (!c) return 0;
+    return c.a + c.b * Math.log10(Math.max(dm, 50) / 1000);
+  }
+  function showCal() {
+    const el = $("cal-banner"), c = state.cal;
+    el.hidden = !c;
+    if (!c) return;
+    const sgn = (v) => (v >= 0 ? "+" : "") + v.toFixed(2);
+    const warn = [];
+    if (c.freq_mhz != null && Math.abs(c.freq_mhz - num("freq")) > 0.5) warn.push(`fitted at ${c.freq_mhz} MHz`);
+    if (c.tx && distBearing(c.tx.lat, c.tx.lon, state.tx.lat, state.tx.lon).d > 50) warn.push("fitted for a different TX site");
+    if (c.model_name && c.model_name !== $("model").value) warn.push(`fitted on ${c.model_name}`);
+    $("cal-text").innerHTML = `Drive-test calibration on: level − (${sgn(c.a)} ${c.b >= 0 ? "+" : "−"} ${Math.abs(c.b).toFixed(2)}·log<sub>10</sub>d<sub>km</sub>) dB` +
+      ` · n ${c.n}${c.cv_rmse != null ? `, CV RMSE ${c.cv_rmse.toFixed(2)} dB` : ""}` +
+      (warn.length ? `<br><span class="warn">Check: ${warn.join("; ")}.</span>` : "");
+  }
+  function setCalibration(c) {
+    state.cal = c && isFinite(c.a) && isFinite(c.b) ? c : null;
+    showCal(); render(); renderProbeList();
+    if (state.profileProbe) showProfile(state.profileProbe);
+  }
+
   // ---------------------------------------------------------------- inputs
   function setTx(lat, lon, pan = false) {
     state.tx = { lat: +lat, lon: +lon };
@@ -190,7 +218,8 @@
       const u8 = new Uint8Array(buf);
       for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       const lb = new Float32Array(buf);
-      state.result = { lb, W: j.width, H: j.height, bounds: j.bounds, meta: j.meta, inputs: req, az: bearingsFor(j) };
+      const g = bearingsFor(j);
+      state.result = { lb, W: j.width, H: j.height, bounds: j.bounds, meta: j.meta, inputs: req, az: g.az, dist: g.dist };
       $("tx-ground").value = `${j.meta.tx_ground_amsl.toFixed(1)} m`;
       render();
       showMeta(j.meta, (performance.now() - t0) / 1000);
@@ -204,19 +233,22 @@
     }
   }
 
-  /** Bearing from TX to every pixel centre (for the azimuth pattern). */
+  /** Bearing and distance from TX to every pixel centre (azimuth pattern, calibration). */
   function bearingsFor(j) {
     const [s, w, n, e] = j.bounds;
     const x0 = mercX(w), x1 = mercX(e), y0 = mercY(s), y1 = mercY(n);
     const W = j.width, H = j.height;
-    const az = new Float32Array(W * H);
+    const az = new Float32Array(W * H), dist = new Float32Array(W * H);
     const lons = new Float64Array(W);
     for (let c = 0; c < W; c++) lons[c] = (x0 + ((c + 0.5) * (x1 - x0)) / W) / MERC_R / DEG;
     for (let r = 0; r < H; r++) {
       const lat = invMercY(y1 - ((r + 0.5) * (y1 - y0)) / H);
-      for (let c = 0; c < W; c++) az[r * W + c] = distBearing(j.tx.lat, j.tx.lon, lat, lons[c]).brg;
+      for (let c = 0; c < W; c++) {
+        const db = distBearing(j.tx.lat, j.tx.lon, lat, lons[c]);
+        az[r * W + c] = db.brg; dist[r * W + c] = db.d;
+      }
     }
-    return az;
+    return { az, dist };
   }
 
   function showMeta(m, wall) {
@@ -244,7 +276,8 @@
     drawLegend();
     const res = state.result;
     if (!res) return;
-    const { W, H, lb, az } = res;
+    const { W, H, lb, az, dist } = res;
+    const cal = !!state.cal;
     const dp = displayParams(), lp = linkParams();
     const lut = Colormaps.lut(dp.cmap);
     const span = Math.max(dp.vmax - dp.vmin, 1e-6);
@@ -259,7 +292,7 @@
     for (let i = 0; i < W * H; i++) {
       const l = lb[i];
       if (!(l === l)) continue;                         // NaN: outside area
-      let v = base - l + patternGain(az[i], lp);
+      let v = base - l + patternGain(az[i], lp) - (cal ? calCorr(dist[i]) : 0);
       if (v < dp.vmin) {
         if (dp.below) { px[i * 4] = 90; px[i * 4 + 1] = 90; px[i * 4 + 2] = 90; px[i * 4 + 3] = 110; }
         band[i] = -1;
@@ -398,7 +431,7 @@
   function probePower(probe) {
     if (!probe.data) return null;
     const lp = linkParams();
-    return rxPower(probe.data.lb, probe.data.bearing_deg, lp, { g: num("pr-g"), l: num("pr-l") });
+    return rxPower(probe.data.lb, probe.data.bearing_deg, lp, { g: num("pr-g"), l: num("pr-l") }) - calCorr(probe.data.distance_m);
   }
 
   function renderProbeList() {
@@ -494,7 +527,7 @@
     const db = distBearing(state.tx.lat, state.tx.lon, lat, lng);
     const head = lb == null
       ? "<b>No coverage computed here</b>"
-      : `<b>${rxPower(lb, db.brg, linkParams()).toFixed(1)} dBm</b><br>Lb ${lb.toFixed(1)} dB · ${(db.d / 1000).toFixed(2)} km, ${db.brg.toFixed(1)}°`;
+      : `<b>${(rxPower(lb, db.brg, linkParams()) - calCorr(db.d)).toFixed(1)} dBm</b>${state.cal ? " (calibrated)" : ""}<br>Lb ${lb.toFixed(1)} dB · ${(db.d / 1000).toFixed(2)} km, ${db.brg.toFixed(1)}°`;
     const pop = L.popup().setLatLng(e.latlng).setContent(
       `${head}<div class="popup-coords" id="pop-coords">${lat.toFixed(5)}, ${lng.toFixed(5)} · ${Grid.toLocator(lat, lng)}</div>` +
       `<button class="popup-btn" id="pop-probe">Place probe here</button>`).openOn(map);
@@ -513,7 +546,7 @@
     const db = distBearing(state.tx.lat, state.tx.lon, lat, lng);
     const lb = lbAt(lat, lng);
     let html = `${lat.toFixed(5)}, ${lng.toFixed(5)}<br>${(db.d / 1000).toFixed(2)} km @ ${db.brg.toFixed(1)}°`;
-    if (lb != null) html += `<br><b>${rxPower(lb, db.brg, linkParams()).toFixed(1)} dBm</b> · Lb ${lb.toFixed(1)} dB`;
+    if (lb != null) html += `<br><b>${(rxPower(lb, db.brg, linkParams()) - calCorr(db.d)).toFixed(1)} dBm</b> · Lb ${lb.toFixed(1)} dB`;
     $("readout").innerHTML = html;
     $("coords").textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)} · ${Grid.toLocator(lat, lng)}`;
   });
@@ -531,6 +564,7 @@
       app: "rf-coverage-tool", version: 1, saved: new Date().toISOString(),
       tx: state.tx, inputs, view: { lat: c.lat, lon: c.lng, zoom: map.getZoom() },
       probes: state.probes.map((p) => ({ lat: p.lat, lon: p.lon })),
+      calibration: state.cal,
     };
   }
 
@@ -546,7 +580,8 @@
     state.probes.slice().forEach(removeProbe);
     setTx(cfg.tx.lat, cfg.tx.lon);
     (cfg.probes || []).forEach((p) => addProbe(p.lat, p.lon));
-    modelUi(); updateEirp(); render();
+    state.cal = cfg.calibration || null;
+    modelUi(); updateEirp(); showCal(); render();
   }
 
   function download(blob, name) {
@@ -604,7 +639,8 @@
     ctx.drawImage(lg, lx, ly);
     const m = state.result ? state.result.inputs : computeInputs();
     const cap = `TX ${state.tx.lat.toFixed(5)}, ${state.tx.lon.toFixed(5)} · ${m.freq_mhz} MHz · ${m.tx_height} m AGL · ` +
-      `EIRP ${$("eirp").value.split(" (")[0]} · RX ${m.rx_height} m · ${m.model} · p ${m.time_pct}% · pL ${m.loc_pct}%`;
+      `EIRP ${$("eirp").value.split(" (")[0]} · RX ${m.rx_height} m · ${m.model} · p ${m.time_pct}% · pL ${m.loc_pct}%` +
+      (state.cal ? ` · drive-test calibrated (${state.cal.a.toFixed(1)}, ${state.cal.b.toFixed(1)}·log d)` : "");
     ctx.font = "12px system-ui, sans-serif";
     ctx.fillStyle = "rgba(15,20,25,.88)"; ctx.fillRect(8, 8, ctx.measureText(cap).width + 14, 22);
     ctx.fillStyle = "#fff"; ctx.fillText(cap, 15, 23);
@@ -642,6 +678,8 @@
     if (state.overlay) map.removeLayer(state.overlay);
     state.overlay = null; state.result = null; $("meta").innerHTML = ""; $("stale").hidden = true;
   };
+  $("cal-remove").onclick = () => { setCalibration(null); setStatus("Drive-test calibration removed."); };
+  ["freq", "model"].forEach((id) => $(id).addEventListener("change", showCal));
   $("pattern").onchange = () => { $("dir-fields").hidden = $("pattern").value !== "dir"; render(); renderProbeList(); };
   $("tx-lat").onchange = $("tx-lon").onchange = () => setTx(num("tx-lat"), num("tx-lon"), true);
   $("opacity").oninput = () => {
@@ -705,12 +743,19 @@
   // Read-only API for add-ons (drive-test module)
   window.App = {
     map, colormap: () => Colormaps.lut($("cmap").value), display: displayParams,
-    /** Predicted received level (dBm) at a point from the current raster, or null. */
-    predictAt(lat, lon) {
+    /** Predicted received level (dBm) at a point from the current raster, or null.
+     *  raw = true ignores the active drive-test calibration (used for fitting). */
+    predictAt(lat, lon, raw = false) {
       const lb = lbAt(lat, lon);
       if (lb == null) return null;
-      return rxPower(lb, distBearing(state.tx.lat, state.tx.lon, lat, lon).brg, linkParams());
+      const db = distBearing(state.tx.lat, state.tx.lon, lat, lon);
+      return rxPower(lb, db.brg, linkParams()) - (raw ? 0 : calCorr(db.d));
     },
+    /** Distance (m) from the current TX. */
+    distanceTo: (lat, lon) => distBearing(state.tx.lat, state.tx.lon, lat, lon).d,
+    /** Context recorded with a calibration so later mismatches can be flagged. */
+    context: () => ({ freq_mhz: num("freq"), tx: { ...state.tx }, model_name: $("model").value }),
+    setCalibration, getCalibration: () => state.cal,
     hasCoverage: () => !!state.result,
     /** Set TX position and input values (e.g. from a drive-test file header). */
     applySetup(lat, lon, inputs) {

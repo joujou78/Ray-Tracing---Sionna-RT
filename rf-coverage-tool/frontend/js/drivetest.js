@@ -125,9 +125,12 @@
     dt.layer = L.layerGroup().addTo(map);
 
     // Comparison
+    const calOn = !!window.App.getCalibration();
     dt.cmp = pts.map((p) => {
-      const pred = window.App.predictAt(p.lat, p.lon);
-      return { ...p, pred, err: pred == null ? null : pred - p.v };
+      const raw = window.App.predictAt(p.lat, p.lon, true);
+      if (raw == null) return { ...p, pred: null, raw: null, err: null, d: null };
+      const pred = calOn ? window.App.predictAt(p.lat, p.lon) : raw;
+      return { ...p, pred, raw, err: pred - p.v, d: window.App.distanceTo(p.lat, p.lon) };
     });
     const e = dt.cmp.filter((c) => c.err != null);
     stats(pts.length, e);
@@ -154,6 +157,7 @@
     }
     if (fit && pts.length) map.fitBounds(L.latLngBounds(pts.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
     $("dt-export").disabled = !e.length;
+    $("dt-cal").hidden = !e.length;
   }
 
   function stats(n, e) {
@@ -173,24 +177,111 @@
     for (const c of e) { sxy += (c.pred - mp) * (c.v - mv); sxx += (c.pred - mp) ** 2; syy += (c.v - mv) ** 2; }
     const r = sxy / Math.sqrt(sxx * syy);
     el.innerHTML =
-      `<b>${m}</b> of ${n} points inside coverage<br>` +
+      `<b>${m}</b> of ${n} points inside coverage${window.App.getCalibration() ? " · <b>calibrated</b> prediction" : ""}<br>` +
       `Mean error (pred − meas) <b>${mean >= 0 ? "+" : ""}${mean.toFixed(2)} dB</b> · σ <b>${sd.toFixed(2)} dB</b><br>` +
       `RMSE <b>${rmse.toFixed(2)} dB</b> · MAE ${mae.toFixed(2)} dB · r ${isFinite(r) ? r.toFixed(3) : "-"}`;
   }
 
   function exportCsv() {
-    const lines = ["lat,lon,measured_dbm,predicted_dbm,error_db"];
+    const lines = ["lat,lon,distance_km,measured_dbm,predicted_uncal_dbm,predicted_dbm,error_db"];
+    const f = (v, k) => (v == null ? "" : v.toFixed(k));
     for (const c of dt.cmp) {
-      lines.push([c.lat, c.lon, c.v, c.pred == null ? "" : c.pred.toFixed(2), c.err == null ? "" : c.err.toFixed(2)].join(","));
+      lines.push([c.lat, c.lon, f(c.d == null ? null : c.d / 1000, 4), c.v, f(c.raw, 2), f(c.pred, 2), f(c.err, 2)].join(","));
     }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
     a.download = "drive-test-comparison.csv"; a.click();
   }
 
+  // ------------------------------------------------------------ calibration
+  /** Least-squares fit of e ≈ a + b·x, x = log10(d km). Offset-only if model says so
+   *  or the distance spread is too small to estimate a slope. */
+  function fitLine(s, model) {
+    const n = s.length;
+    let mx = 0, me = 0;
+    for (const p of s) { mx += p.x; me += p.e; }
+    mx /= n; me /= n;
+    let sxx = 0, sxe = 0;
+    for (const p of s) { sxx += (p.x - mx) ** 2; sxe += (p.x - mx) * (p.e - me); }
+    if (model === "offset" || sxx / n < 1e-4) return { a: me, b: 0 };
+    const b = sxe / sxx;
+    return { a: me - b * mx, b };
+  }
+  function errStats(r) {
+    const n = r.length, mean = r.reduce((a, v) => a + v, 0) / n;
+    const sd = Math.sqrt(r.reduce((a, v) => a + (v - mean) ** 2, 0) / Math.max(n - 1, 1));
+    const rmse = Math.sqrt(r.reduce((a, v) => a + v * v, 0) / n);
+    return { n, mean, sd, rmse };
+  }
+
+  function fitCalibration() {
+    const out = $("dt-cal-out");
+    const model = $("dt-cal-model").value;
+    const dmin = Math.max(0, parseFloat($("dt-cal-dmin").value) || 0) * 1000;
+    // Uncalibrated errors, in file (route) order
+    const s = dt.cmp.filter((c) => c.raw != null && c.d >= dmin)
+      .map((c) => ({ x: Math.log10(Math.max(c.d, 50) / 1000), e: c.raw - c.v, d: c.d }));
+    const k = Math.min(Math.max(2, Math.round(parseFloat($("dt-cal-k").value) || 5)), 20);
+    if (s.length < 10 * k) { out.innerHTML = `<span class="warn">Need at least ${10 * k} points inside coverage beyond the minimum distance (have ${s.length}).</span>`; dt.fit = null; $("dt-cal-apply").disabled = true; return; }
+
+    const fit = fitLine(s, model);
+    const corr = (p, f) => f.a + f.b * p.x;
+    const before = errStats(s.map((p) => p.e));
+    const after = errStats(s.map((p) => p.e - corr(p, fit)));
+
+    // k-fold CV over contiguous route blocks
+    const cvRes = [], folds = [];
+    for (let i = 0; i < k; i++) {
+      const lo = Math.floor((i * s.length) / k), hi = Math.floor(((i + 1) * s.length) / k);
+      const f = fitLine(s.slice(0, lo).concat(s.slice(hi)), model);
+      folds.push(f);
+      for (let j = lo; j < hi; j++) cvRes.push(s[j].e - corr(s[j], f));
+    }
+    const cv = errStats(cvRes);
+    const sa = Math.sqrt(folds.reduce((a, f) => a + (f.a - fit.a) ** 2, 0) / k);
+    const sb = Math.sqrt(folds.reduce((a, f) => a + (f.b - fit.b) ** 2, 0) / k);
+
+    // Mean error by distance band, before and after
+    const edges = [0, 1, 2, 5, 10, 20, 50, Infinity];
+    const bins = [];
+    for (let i = 0; i < edges.length - 1; i++) {
+      const sel = s.filter((p) => p.d >= edges[i] * 1000 && p.d < edges[i + 1] * 1000);
+      if (sel.length < 20) continue;
+      bins.push([`${edges[i]}–${isFinite(edges[i + 1]) ? edges[i + 1] : "∞"} km`, sel.length,
+        errStats(sel.map((p) => p.e)).mean, errStats(sel.map((p) => p.e - corr(p, fit))).mean]);
+    }
+
+    const sg = (v) => (v >= 0 ? "+" : "") + v.toFixed(2);
+    dt.fit = { ...fit, model, n: s.length, dmin_km: dmin / 1000, cv_rmse: cv.rmse, cv_folds: k,
+      rmse_before: before.rmse, rmse_after: after.rmse, ...window.App.context(), fitted: new Date().toISOString() };
+    out.innerHTML =
+      `e = <b>${sg(fit.a)}</b> ${fit.b >= 0 ? "+" : "−"} <b>${Math.abs(fit.b).toFixed(2)}</b>·log<sub>10</sub>d<sub>km</sub> dB ` +
+      `(fold spread ±${sa.toFixed(2)}, ±${sb.toFixed(2)}) · n ${s.length}` +
+      `<table class="cal-t"><tr><th></th><th>mean</th><th>σ</th><th>RMSE</th></tr>` +
+      `<tr><td>Uncalibrated</td><td>${sg(before.mean)}</td><td>${before.sd.toFixed(2)}</td><td>${before.rmse.toFixed(2)}</td></tr>` +
+      `<tr><td>Calibrated (fit data)</td><td>${sg(after.mean)}</td><td>${after.sd.toFixed(2)}</td><td>${after.rmse.toFixed(2)}</td></tr>` +
+      `<tr><td>${k}-fold CV (held out)</td><td>${sg(cv.mean)}</td><td>${cv.sd.toFixed(2)}</td><td><b>${cv.rmse.toFixed(2)}</b></td></tr></table>` +
+      (bins.length ? `<table class="cal-t"><tr><th>Distance</th><th>n</th><th>e before</th><th>e after</th></tr>` +
+        bins.map((b) => `<tr><td>${b[0]}</td><td>${b[1]}</td><td>${sg(b[2])}</td><td>${sg(b[3])}</td></tr>`).join("") + "</table>" : "") +
+      (cv.rmse > before.rmse ? `<span class="warn">Held-out RMSE is worse than uncalibrated: the correction does not generalise along this route.</span>` : "");
+    $("dt-cal-apply").disabled = false;
+  }
+
+  $("dt-cal-fit").onclick = () => {
+    if (!window.App.hasCoverage()) { window.App.setStatus("Compute coverage over the drive test first.", true); return; }
+    fitCalibration();
+  };
+  $("dt-cal-apply").onclick = () => {
+    if (!dt.fit) return;
+    window.App.setCalibration({ ...dt.fit, source: dt.name || "drive test" });
+    window.App.setStatus(`Calibration applied: e = ${dt.fit.a.toFixed(2)} + ${dt.fit.b.toFixed(2)}·log10(d km) dB subtracted from predicted levels. Saved with the config JSON.`);
+  };
+  ["dt-cal-model", "dt-cal-dmin", "dt-cal-k"].forEach((id) => $(id).addEventListener("change", () => { if (dt.fit) fitCalibration(); }));
+
   $("dt-file").onchange = async (ev) => {
     const f = ev.target.files[0];
     if (!f) return;
+    dt.name = f.name; dt.fit = null; $("dt-cal-out").innerHTML = ""; $("dt-cal-apply").disabled = true;
     try { await load(f); } catch (err) { window.App.setStatus(`Drive test: ${err.message}`, true); }
     ev.target.value = "";
   };
@@ -207,6 +298,7 @@
     dt.layer = null; dt.rows = []; dt.cmp = [];
     $("dt-cols").hidden = true; $("dt-stats").innerHTML = ""; $("dt-export").disabled = true;
     $("dt-apply").hidden = true; dt.site = null;
+    $("dt-cal").hidden = true; $("dt-cal-out").innerHTML = ""; dt.fit = null; $("dt-cal-apply").disabled = true;
   };
   // Re-evaluate whenever the coverage is re-rendered (new run, gains, pattern...)
   let t = null;

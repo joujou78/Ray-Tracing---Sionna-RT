@@ -30,6 +30,15 @@ Press **Demo**, or place a TX and press **Compute coverage**.
   header are read directly, and *Use site setup from file* applies TX position, frequency, heights, powers,
   gains and the RX chain loss (cable + splitter + filter − LNA). Points are coloured by measured level or by
   error. Statistics (mean error, σ, RMSE, MAE, r) update live, and *Export comparison* writes a CSV.
+* **Drive-test calibration**: *Fit* estimates the prediction error e = pred − meas ≈ a + b·log10(d / 1 km)
+  by least squares on the uncalibrated prediction (offset only, or offset + distance slope; optional
+  minimum distance). It reports in-sample statistics and k-fold cross-validation over contiguous route
+  blocks (file order), so spatially correlated neighbours do not leak between training and test sets,
+  plus mean error per distance band. *Apply to map* subtracts the correction from the map, popups,
+  probes and drive-test statistics; it is saved in the config JSON and flagged if the frequency, TX site
+  or model later differ from the ones it was fitted on. Example, Nottingham 915 MHz, P.1812, standard
+  resolution, 60,109 points: RMSE 10.07 dB uncalibrated, 7.59 dB held-out with an offset of +6.78 dB;
+  the slope term did not improve the held-out RMSE (7.66 dB).
 
 ## Path loss calculator (`/pathloss.html`)
 
@@ -136,4 +145,4 @@ batched radial engine equals standalone point-to-point calls.
 3. Vertical antenna pattern (downtilt), and multiple TX with best-server and SINR maps.
 4. Building-level mode: export the area around a TX to a Sionna RT scene for
    site-specific ray tracing, and compare with the P.1812 layer.
-5. Automatic per-model calibration (offset/slope fit) from a loaded drive test.
+5. Batch calibration across several drive tests (sites and frequencies) with a shared model.

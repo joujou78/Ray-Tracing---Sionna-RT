@@ -121,6 +121,7 @@
       <p id="status" class="status note">Click “Place TX”, then click the map (or type coordinates / a grid reference).</p>
       <div id="stale" class="warn" hidden>Inputs changed since the last run. Recompute to update.</div>
       <div id="meta" class="meta"></div>
+      <div id="cal-banner" class="cal" hidden><span id="cal-text"></span> <button id="cal-remove" class="link">Remove</button></div>
       <p class="note">Tip: compute a wide radius first, then use “Current map view” for a sharper patch. Power, gains, pattern and colours update without recomputing.</p>
     </section>
 
@@ -181,6 +182,23 @@
       </div>
       <label class="check"><input id="dt-show-err" type="checkbox"> Colour points by error (pred − meas)</label>
       <div id="dt-stats" class="meta"></div>
+      <div id="dt-cal" hidden>
+        <h3 class="sub">Calibration</h3>
+        <div class="grid3">
+          <label>Correction<select id="dt-cal-model">
+            <option value="offset">Offset only</option>
+            <option value="slope">Offset + distance slope</option>
+          </select></label>
+          <label>Min distance (km)<input id="dt-cal-dmin" type="number" min="0" step="0.1" value="0"></label>
+          <label>CV folds<input id="dt-cal-k" type="number" min="2" max="20" step="1" value="5"></label>
+        </div>
+        <div class="row">
+          <button id="dt-cal-fit" class="ghost">Fit</button>
+          <button id="dt-cal-apply" disabled>Apply to map</button>
+        </div>
+        <div id="dt-cal-out" class="meta"></div>
+        <p class="note">Fits the error e = pred − meas ≈ a + b·log<sub>10</sub>(d/1 km) by least squares on the uncalibrated prediction. Cross-validation uses contiguous blocks of the route (file order), so spatially correlated neighbours do not leak between training and test. The correction is specific to this site, frequency, model and RX setup.</p>
+      </div>
       <p class="note">CSV with latitude, longitude and a measured level column. Ofcom drive-test files (with the “Site latitude: …” header block) are read directly and their TX/RX setup can be applied. Predictions use the current coverage raster and link budget, so statistics update live as you change gains or the pattern.</p>
     </section>
 
